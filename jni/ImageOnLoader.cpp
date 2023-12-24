@@ -20,6 +20,8 @@
 extern int register_com_droidlogic_imageplayer_decoder_ImagePlayer(JNIEnv*);
 extern int register_com_droidlogic_imageplayer_decoder_BmpInfo(JNIEnv*);
 extern int register_com_droidlogic_imageplayer_decoder_GifBmpInfo(JNIEnv*);
+extern int register_com_droidlogic_imageplayer_decoder_TifInfo(JNIEnv * env);
+
 jint JNI_OnLoad(JavaVM *vm, void *reserved) {
     JNIEnv *env = NULL;
 
@@ -29,6 +31,7 @@ jint JNI_OnLoad(JavaVM *vm, void *reserved) {
 
     if (register_com_droidlogic_imageplayer_decoder_ImagePlayer(env) ||
             register_com_droidlogic_imageplayer_decoder_BmpInfo(env)||
+            register_com_droidlogic_imageplayer_decoder_TifInfo(env) ||
             register_com_droidlogic_imageplayer_decoder_GifBmpInfo(env)) {
         return JNI_ERR;
     }

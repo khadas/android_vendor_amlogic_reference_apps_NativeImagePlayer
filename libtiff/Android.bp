@@ -1,0 +1,94 @@
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package {
+        default_applicable_licenses: ["vendor_amlogic_common_license"],
+}
+
+cc_library_shared {
+    name: "libtiff",
+
+    srcs: [
+    "tif_aux.c",
+    "tif_close.c",
+    "tif_codec.c",
+    "tif_color.c",
+    "tif_compress.c",
+    "tif_dir.c",
+    "tif_dirinfo.c",
+    "tif_dirread.c",
+    "tif_dirwrite.c",
+    "tif_dumpmode.c",
+    "tif_error.c",
+    "tif_extension.c",
+    "tif_fax3.c",
+    "tif_fax3sm.c",
+    "tif_flush.c",
+    "tif_getimage.c",
+    "tif_jbig.c",
+    "tif_jpeg.c",
+    "tif_luv.c",
+    "tif_lzw.c",
+    "tif_next.c",
+    "tif_ojpeg.c",
+    "tif_open.c",
+    "tif_packbits.c",
+    "tif_pixarlog.c",
+    "tif_predict.c",
+    "tif_print.c",
+    "tif_read.c",
+    "tif_strip.c",
+    "tif_swab.c",
+    "tif_thunder.c",
+    "tif_tile.c",
+    "tif_unix.c",
+    "tif_version.c",
+    "tif_warning.c",
+    "tif_write.c",
+    "tif_zip.c",
+    ],
+    system_ext_specific: true,
+    
+    shared_libs: [
+        "libjpeg",
+    ],
+    include_dirs: [
+        "external/zlib",
+        "external/libjpeg-turbo",
+    ],
+   
+    static_libs: [
+        "libz",
+    ],
+}
+
+cc_library_static {
+    name: "libtiff_static",
+    vendor_available: true,
+    system_ext_specific: true,
+
+    srcs: ["*.cpp"],
+
+    shared_libs: [
+        "libjpeg",
+    ],
+    include_dirs: [
+        "external/zlib",
+        "external/libjpeg-turbo",
+    ],
+   
+    static_libs: [
+        "libz",
+    ],
+}

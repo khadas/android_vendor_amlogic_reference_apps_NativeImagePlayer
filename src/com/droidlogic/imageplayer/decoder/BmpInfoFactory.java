@@ -8,6 +8,7 @@ import java.io.File;
 public class BmpInfoFactory {
     public static final String TYPE_GIF = "gif";
     public static final String TYPE_APP = "application";
+    public static final String TYPE_TIF = "tif";
     public static final int BMP_SMALL_W = 1280;
     public static final int BMP_SMALL_H = 720;
     private static final String TAG = "BmpInfoFactory";
@@ -24,6 +25,8 @@ public class BmpInfoFactory {
                 return new BmpInfo();
             }
             return info;
+        } else if (mimeType.contains(TYPE_TIF)) {
+            return new TifInfo();
         } else if (ImagePlayer.getProperties("debug.imageplayer.mediacodec", false)
             && mimeType.contains("image/jpeg")
             && !ImagePlayer.getProperties(ImagePlayer.PROP_VIDEO_IMAGE_FORMAT_YUV444, false)) {
@@ -46,6 +49,7 @@ public class BmpInfoFactory {
             final String mimeType =
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
             if (mimeType != null) {
+                Log.d("getMimeType", "mimeType:" + mimeType);
                 return mimeType;
             }
             if (extension.contains("mpo") ||extension.contains("jps")) {

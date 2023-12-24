@@ -18,6 +18,8 @@
 package com.droidlogic.imageplayer.decoder;
 
 import android.content.Context;
+import android.graphics.Matrix;
+import android.graphics.Rect;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
@@ -851,6 +853,11 @@ public class ImagePlayer {
         if (filePath.toLowerCase().endsWith(".gif")) {
             return true;
         }
+
+        if (filePath.toLowerCase().endsWith(".tif") || filePath.toLowerCase().endsWith(".tiff") ) {//android can't deal this type image, so use not osd
+            return false;
+        }
+
         if (mViewMode == VIEW_MODE_VC_UHD) {
             return false;
         } else {
