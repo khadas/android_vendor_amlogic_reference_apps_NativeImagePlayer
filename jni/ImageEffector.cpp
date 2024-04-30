@@ -21,7 +21,7 @@
 #include <SkPixelRef.h>
 #include <SkRefCnt.h>
 
-#include "SkiaGpuDevice.h"
+//#include "SkiaGpuDevice.h"
 
 #include <time.h>
 
@@ -276,8 +276,8 @@ void ImageEffector::render() {
 
         if (mTargetCanvas == nullptr) {
             // Ensure mTargetCanvas is valid.
-            mTargetCanvas = mGpuRender ?
-                            (mGpuDevice->getSurface()->getCanvas()) :
+            mTargetCanvas = /*mGpuRender ?
+                            (mGpuDevice->getSurface()->getCanvas()) :*/
                             (new SkCanvas(mScreenBitmap));
         }
         SkCanvas* canvas = mTargetCanvas;
@@ -309,7 +309,7 @@ void ImageEffector::render() {
         canvas->restore();
 
         if (mGpuRender) {
-            readBackPixels(mRenderFinishedCallback != nullptr);
+            //readBackPixels(mRenderFinishedCallback != nullptr);
         }
     }
 }
@@ -321,7 +321,7 @@ static void async_callback(void* c, std::unique_ptr<const SkImage::AsyncReadResu
 }
 
 void ImageEffector::readBackPixels(bool requestSync) {
-    if (!mGpuDevice) return;
+   /* if (!mGpuDevice) return;
 
     mGpuDevice->flush();
 
@@ -399,7 +399,7 @@ void ImageEffector::readBackPixels(bool requestSync) {
         readAsync();
     } else {
         readSync();
-    }
+    }*/
 }
 
 void ImageEffector::traverseRegion(const SkRegion &region,
@@ -482,7 +482,7 @@ void ImageEffector::initScreenCanvas(int width, int height) {
 
     if (mGpuRender) {
         ALOGD("Using Gpu rendering");
-        if (mGpuDevice == nullptr) {
+       /* if (mGpuDevice == nullptr) {
             mGpuDevice = new SkiaGpuDevice(mScreenBitmap.width(), mScreenBitmap.height());
         }
 
@@ -494,7 +494,7 @@ void ImageEffector::initScreenCanvas(int width, int height) {
             mGpuRender = false;
             mGpuDevice.clear();
             mGpuDevice = nullptr;
-        }
+        }*/
     } else {
         ALOGD("Using Cpu rendering");
         mTargetCanvas = new SkCanvas(mScreenBitmap);

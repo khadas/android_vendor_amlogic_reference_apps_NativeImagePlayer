@@ -206,8 +206,8 @@ void bindSurface(JNIEnv *env, jobject imageobj, jobject jsurface, jint surfaceWi
 
         ALOGD("bindSurface, format: %s", (isYuv420 ? "HAL_PIXEL_FORMAT_YCRCB_420_SP" : "HAL_PIXEL_FORMAT_YCBCR_444_888"));
 
-        bool gpuEnabled = isGpuAccelerateEnabled();
-        mEffector = new ImageEffector(surfaceWidth, surfaceHeight, gpuEnabled,
+        //bool gpuEnabled = isGpuAccelerateEnabled();
+        mEffector = new ImageEffector(surfaceWidth, surfaceHeight, false,
                                       isYuv420 ? ([](UniqueAsyncResult result, int width, int height) {
                                           renderYuv420(std::move(result), width, height);
                                       }) : nullptr);

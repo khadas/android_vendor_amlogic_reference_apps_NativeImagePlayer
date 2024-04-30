@@ -238,7 +238,7 @@ BitmapPalette VBitmap::computePalette(const SkImageInfo& info, const void* addr,
     return BitmapPalette::Unknown;
 }
 
-bool VBitmap::compress(JavaCompressFormat format, int32_t quality, SkWStream* stream) {
+/*bool VBitmap::compress(JavaCompressFormat format, int32_t quality, SkWStream* stream) {
     SkBitmap skbitmap;
     getSkBitmap(&skbitmap);
     return compress(skbitmap, format, quality, stream);
@@ -276,5 +276,5 @@ bool VBitmap::compress(const SkBitmap& bitmap, JavaCompressFormat format,
     }
 
     return SkEncodeImage(stream, bitmap, fm, quality);
-}
+}*/
 }  // namespace android

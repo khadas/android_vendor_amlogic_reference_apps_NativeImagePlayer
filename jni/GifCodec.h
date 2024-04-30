@@ -3,7 +3,6 @@
 #include <hwui/ImageDecoder.h>
 #include <fcntl.h>
 #include <sys/stat.h>
-#include "SkAnimCodecPlayer.h"
 #define LOG_NDEBUG 0
 #define LOG_TAG "Gif"
 

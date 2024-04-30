@@ -25,7 +25,7 @@
 #include <cutils/compiler.h>
 #include <hwui/Bitmap.h>
 #include <SkEncodedImageFormat.h>
-#include <SkImageEncoder.h>
+//#include <SkImageEncoder.h>
 
 class SkWStream;
 
@@ -95,10 +95,9 @@ public:
     WebpLossless = 4,
   };
 
-  bool compress(JavaCompressFormat format, int32_t quality, SkWStream* stream);
+  //bool compress(JavaCompressFormat format, int32_t quality, SkWStream* stream);
 
-  static bool compress(const SkBitmap& bitmap, JavaCompressFormat format,
-                       int32_t quality, SkWStream* stream);
+  //static bool compress(const SkBitmap& bitmap, JavaCompressFormat format, int32_t quality, SkWStream* stream);
   virtual ~VBitmap();
 private:
     static sk_sp<VBitmap> allocateAshmemBitmap(size_t size, const SkImageInfo& i, size_t rowBytes);

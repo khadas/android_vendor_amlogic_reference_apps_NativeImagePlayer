@@ -172,7 +172,7 @@ private:
     bool mGpuRender{false};
     bool malign {false};//whether the width of screen has align and change vlaue
 
-    sp<SkiaGpuDevice> mGpuDevice;
+    //sp<SkiaGpuDevice> mGpuDevice;
     SkPaint mAntiPaint;
 
     SkBitmap mScreenBitmap;
