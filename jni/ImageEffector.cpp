@@ -39,6 +39,7 @@ ImageEffector::ImageEffector(int32_t width, int32_t height, bool gpuRender, OnRe
     mScreenRect.setWH(alignedWidth, height);
     mGpuRender = gpuRender;
     mRenderFinishedCallback = std::move(callback);
+    exifRotation = 0;
     ALOGD("Surface size: [%f, %f], gpuRender: %d", mScreenRect.width(), mScreenRect.height(), mGpuRender);
 }
 
@@ -56,7 +57,7 @@ void ImageEffector::onLastStrongRef(const void *id) {
     release();
 }
 
-bool ImageEffector::setImage(SkBitmap *bitmap, int fit, bool show, bool movie) {
+bool ImageEffector::setImage(SkBitmap *bitmap, int fit, bool show, bool movie, int rotation) {
     if (bitmap == nullptr || bitmap->isNull()) {
         ALOGE("Invalid bitmap ref");
         return false;
@@ -77,6 +78,7 @@ bool ImageEffector::setImage(SkBitmap *bitmap, int fit, bool show, bool movie) {
 
     mIsLastTypeMovie = movie;
     mFit = fit;
+    exifRotation = rotation;
 
     auto uniqueBmp = std::make_unique<SkBitmap>();
     uniqueBmp->setInfo(bitmap->info(), bitmap->rowBytes());
@@ -85,6 +87,9 @@ bool ImageEffector::setImage(SkBitmap *bitmap, int fit, bool show, bool movie) {
 
     mFrontImageInfo.width = bitmap->width();
     mFrontImageInfo.height = bitmap->height();
+    if (!movie) {
+        rotationUpdated((float)rotation);//for jpg exif information
+    }
 
     ALOGD("setImage, show: %d, fit= %d", show, fit);
 
@@ -520,6 +525,9 @@ void ImageEffector::release() {
 void ImageEffector::reset() {
     if (mFrontImageInfo.isValid()) {
         mFrontImageInfo.resetEffect();
+        if (exifRotation != 0) {//for restore
+            mFrontImageInfo.rotation = (float)exifRotation;
+        }
         render();
     }
 }

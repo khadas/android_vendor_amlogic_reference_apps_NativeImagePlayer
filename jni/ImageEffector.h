@@ -53,7 +53,7 @@ public:
         return mScreenBitmap;
     }
 
-    bool setImage(SkBitmap *bitmap, int fit = -1, bool show = true, bool movie = false);
+    bool setImage(SkBitmap *bitmap, int fit = -1, bool show = true, bool movie = false, int rotation = 0);
     bool scale(float sX, float sY, bool show = true);
     bool rotate(float rotation, bool keepScale = false, bool show = true);
     bool translate(float x, float y, bool show = true);
@@ -178,7 +178,7 @@ private:
     SkBitmap mScreenBitmap;
     SkRect mScreenRect;
     SkRegion mLastDirtyRegion;
-
+    int exifRotation;
     SkCanvas* mTargetCanvas{nullptr};
 
     OnRenderFinished mRenderFinishedCallback{nullptr};

@@ -71,7 +71,7 @@ public class BmpInfo {
                     tempWidth = (int)(mBmpWidth/mSampleSize);
                     tempHeight = (int)(mBmpHeight/mSampleSize);
                 }
-            }else {
+            } else {
                 tempWidth = mBmpWidth;
                 tempHeight = mBmpHeight;
             }
@@ -81,13 +81,15 @@ public class BmpInfo {
             boolean ret =  decodeInner(mDecoderPtr, tempWidth, tempHeight);
             mCurrentStatus = Status.DECODE;
             return ret;
-        } else return false;
+        } else {
+            return false;
+        }
     }
 
-    public boolean renderFrame(int fit) {
+    public boolean renderFrame(int fit,int rotation) {
         boolean ret = false;
         if (mCurrentStatus == Status.DECODE) {
-            ret = ( 0 == mImagePlayer.nativeShow(mNativeBmpPtr, fit, false));
+            ret = ( 0 == mImagePlayer.nativeShow(mNativeBmpPtr, fit, rotation, false));
             mRendered = true;
             mCurrentStatus = Status.PLAYING;
         }
@@ -96,7 +98,9 @@ public class BmpInfo {
 
     public void release() {
         //if (mCurrentStatus == Status.DECODE || mCurrentStatus == Status.PLAYING)
-            nativeRelease(mDecoderPtr);
+        if (mNativeBmpPtr != 0) {//when decode err, this call may cause fatal:JNI DETECTED ERROR IN APPLICATION: fid == null
+                nativeRelease(mDecoderPtr);
+        }
         mBmpWidth = 0;
         mBmpHeight = 0;
         mSampleSize = 1;

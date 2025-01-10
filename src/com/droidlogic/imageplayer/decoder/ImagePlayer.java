@@ -20,7 +20,10 @@ package com.droidlogic.imageplayer.decoder;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Matrix;
+import android.media.ExifInterface;
 import android.graphics.Point;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.Handler;
@@ -34,6 +37,9 @@ import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import java.io.IOException;
+
+
 import com.droidlogic.app.SystemControlManager;
 import java.io.File;
 import java.lang.reflect.Field;
@@ -147,7 +153,7 @@ public class ImagePlayer {
                 Log.d(TAG, "decodeRunnable");
                 boolean decodeOk = mBmpInfoHandler.decode();
                 boolean ready = (mReadyListener != null);
-                Log.d(TAG,"decodeOk"+decodeOk+" ready"+ready);
+                Log.d(TAG, "decodeOk: " + decodeOk + " ready: " + ready);
                 if (decodeOk && ready) {
                     mStatus = Status.PREPARED;
                     if (mBmpInfoHandler== null) {
@@ -183,6 +189,38 @@ public class ImagePlayer {
             }
         }
         return false;
+    }
+    private int getJpgExifOrientationRotate(String filePath) {
+       String mime = BmpInfoFactory.getMimeType(filePath);
+       if (mime.contains("image/jpeg")) {
+           ExifInterface exif = null;
+           try {
+                exif = new ExifInterface(filePath);
+                int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
+
+                switch (orientation) {
+                    case ExifInterface.ORIENTATION_ROTATE_90:
+
+                        Log.d(TAG, "90 --rotate");
+                        return 90;
+                    case ExifInterface.ORIENTATION_ROTATE_180:
+
+                        Log.d(TAG, "180 --rotate");
+                        return 180;
+                    case ExifInterface.ORIENTATION_ROTATE_270:
+
+                        Log.d(TAG, "270 --rotate");
+                        return 270;
+
+                    default:
+                        break;
+                }
+            } catch (IOException e) {
+                Log.d(TAG, "getJpgExifOrientationRotate error");
+                e.printStackTrace();
+            }
+       }
+        return 0;
     }
     private Runnable setDataSourceWork = new Runnable() {
         @Override
@@ -257,15 +295,16 @@ public class ImagePlayer {
                     }
 
                     boolean rendered = mBmpInfoHandler.mRendered;
+                    int rotation = getJpgExifOrientationRotate(mImageFilePath);
 
-                    Log.d(TAG, "mBmpInfo" + mBmpInfoHandler + "**" + mBmpInfoHandler.mNativeBmpPtr
-                            + "mStatus" + mStatus + ", rendered: " + rendered);
+                    Log.d(TAG, "mBmpInfo: " + mBmpInfoHandler + "**" + mBmpInfoHandler.mNativeBmpPtr
+                            + "  mStatus: " + mStatus + ", rendered: " + rendered);
                     if ((mBmpInfoHandler instanceof GifBmpInfo) &&
                             ((GifBmpInfo)mBmpInfoHandler).mFrameCount >0) {
                         Log.d(TAG,"((GifBmpInfo)mBmpInfoHandler).mFrameCount"+((GifBmpInfo)mBmpInfoHandler).mFrameCount);
                         long startMs = SystemClock.uptimeMillis();
 
-                        if (mBmpInfoHandler.renderFrame(mShowingFit)) {
+                        if (mBmpInfoHandler.renderFrame(mShowingFit,0)) {
                             mStatus = Status.PLAYING;
                             Log.d(TAG, "GifRender cost: " + (SystemClock.uptimeMillis() - startMs) + "ms");
 
@@ -284,12 +323,27 @@ public class ImagePlayer {
                                 mReadyListener.played(mBmpInfoHandler.filePath);
                             }
                         }
-                    }else if ((mBmpInfoHandler.mNativeBmpPtr != 0) && mBmpInfoHandler.renderFrame(mShowingFit)){
+                    } else if ((mBmpInfoHandler.mNativeBmpPtr != 0) /*&& mBmpInfoHandler.renderFrame(mShowingFit)*/){
+                        Log.d(TAG, "ShowFrame run: start  mBmpInfoHandler.mNativeBmpPtr");
                         mStatus = Status.PLAYING;
                         mShowingFit = -1;
-                        mUiHandler.post(()->updateViewVisibility());
-                        if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
-                            mReadyListener.played(mBmpInfoHandler.filePath);
+                        boolean ret =mBmpInfoHandler.renderFrame(mShowingFit, rotation);
+                        if (ret) {
+                            mUiHandler.post(()->updateViewVisibility());
+                                if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
+                                    Log.d(TAG, "ShowFrame run played start");
+                                    mReadyListener.played(mBmpInfoHandler.filePath);
+
+                                    Log.d(TAG, "ShowFrame run played end");
+                                }
+                            Log.d(TAG, "ShowFrame ok");
+                        } else {
+                             Log.e(TAG, "show frame fail");
+                             if (!rendered && mReadyListener != null ) {
+                                Log.e(TAG, "cannot display");
+                                mReadyListener.playerr(mBmpInfoHandler.filePath);
+
+                            }
                         }
                     }
                 } else {
@@ -322,7 +376,7 @@ public class ImagePlayer {
 
     private ImagePlayer() {
         mTransaction = new SurfaceControl.Transaction();
-        mViewMode = getProperties(PROP_VIEW_MODE, VIEW_MODE_AUTO_HD);
+        mViewMode = getProperties(PROP_VIEW_MODE, VIEW_MODE_VC_UHD);
         mShowImageInfo = getProperties(PROP_SHOW_IMG_INFO, false);
         mVideoImageUsingYuv444 = getProperties(PROP_VIDEO_IMAGE_FORMAT_YUV444, false);
         mOsdMaxImagePixels = getPanelFrameSize();
@@ -333,6 +387,7 @@ public class ImagePlayer {
             Log.e(TAG, PROP_OSD_LIMITED_SIZE + " format error, using default 1920x1080");
             mOsdLimitedSize = Size.parseSize("1920x1080");
         }
+        Log.d(TAG, "ImagePlayer create");
     }
 
     public synchronized static ImagePlayer getInstance() {
@@ -346,7 +401,7 @@ public class ImagePlayer {
     public native static void  nativeRelease();
     public native static int nativeScale(float sx, float sy, boolean redraw);
 
-    public native static int nativeShow(long bmphandler, int fit, boolean isMovie);
+    public native static int nativeShow(long bmphandler, int fit, int ori, boolean isMovie);
 
     public native static int nativeRotate(int ori, boolean redraw);
 
@@ -370,7 +425,7 @@ public class ImagePlayer {
 
     public void setPrepareListener(PrepareReadyListener listener) {
         this.mReadyListener = listener;
-        Log.d(TAG, "setPrepared" + listener);
+        Log.d(TAG, "setPrepared, mReadyListener = " + listener);
 
     }
     public PrepareReadyListener getPrepareListener() {
@@ -393,7 +448,9 @@ public class ImagePlayer {
         mDebugImageInfo = "";
 
         boolean netImage = NetImageLoader.isNetImage(path);
-        mEmbeddedView.showNetImageStateWindow(netImage);
+        if (mEmbeddedView != null) {
+            mEmbeddedView.showNetImageStateWindow(netImage);
+        }
 
         if (netImage) {
             loadImageFromInternet(path);
@@ -447,7 +504,10 @@ public class ImagePlayer {
                     }
                 }
             }
-
+            if (mEmbeddedView == null) {
+                Log.d(TAG, "mEmbeddedView is null, return");
+                return;
+            }
             // Update Downloading state
             switch (phase) {
                 case SUCCESS:
@@ -836,7 +896,8 @@ public class ImagePlayer {
         } else {
             mWorkHandler.removeCallbacks(rotateWork);
             boolean redraw = true;
-            mDegree = degrees;
+            int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
+            mDegree = degrees + exifRotation;
             mredraw = redraw;
             mWorkHandler.post(rotateWork);
             Point p = getInitialFrameSize();
@@ -941,7 +1002,8 @@ public class ImagePlayer {
         } else {
             mWorkHandler.removeCallbacks(rotateCropWork);
             boolean redraw = true;
-            mDegree = degrees;
+            int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
+            mDegree = degrees + exifRotation;
             mSx = sx;
             mSy = sy;
             mredraw = redraw;

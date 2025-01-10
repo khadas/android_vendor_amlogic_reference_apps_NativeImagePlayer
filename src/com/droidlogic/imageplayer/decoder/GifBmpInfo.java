@@ -21,11 +21,11 @@ public class GifBmpInfo extends BmpInfo {
     int mCurrentId = 0;
     int mDuration = 0;
 
-    public boolean renderFrame(int fit) {
+    public boolean renderFrame(int fit, int rotation) {
         boolean ret = false;
         Log.d(TAG, "renderFrame" + mNativeBmpPtr+" mCurrentStatus"+mCurrentStatus);
         if (mCurrentStatus == Status.DECODE||mCurrentStatus == Status.PLAYING) {
-            ret = ( 0 == mImagePlayer.nativeShow(mNativeBmpPtr, fit, true));
+            ret = ( 0 == mImagePlayer.nativeShow(mNativeBmpPtr, fit, 0, true));
             mRendered = true;
             mCurrentStatus = Status.PLAYING;
         }

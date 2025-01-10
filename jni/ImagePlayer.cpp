@@ -185,14 +185,16 @@ void bindSurface(JNIEnv *env, jobject imageobj, jobject jsurface, jint surfaceWi
             new_st = surface->getIGraphicBufferProducer();
 
             if (new_st == NULL) {
-                jniThrowException(env, "java/lang/IllegalArgumentException",
-                                  "The surface does not have a binding SurfaceTexture!");
+               // jniThrowException(env, "java/lang/IllegalArgumentException",
+               //                   "The surface does not have a binding SurfaceTexture!");
+               ALOGE("error, java/lang/IllegalArgumentException,The surface does not have a binding SurfaceTexture!");
                 return;
             }
 
         } else {
-            jniThrowException(env, "java/lang/IllegalArgumentException",
-                              "The surface has been released");
+            //jniThrowException(env, "java/lang/IllegalArgumentException",
+            //                  "The surface has been released");
+             ALOGE("error, java/lang/IllegalArgumentException, the surface has been released!");
             return;
         }
     }
@@ -536,7 +538,7 @@ static int renderEmpty(int32_t width, int32_t height) {
     return 0;
 }
 
-static jint nativeShow(JNIEnv *env, jclass clz, jlong jbitmap, int fit, jboolean movie){
+static jint nativeShow(JNIEnv *env, jclass clz, jlong jbitmap, int fit, int rotation, jboolean movie) {
     ALOGE("nativeShow %d %d %d",(mNativeWindow.get() == NULL),(imageplayer == NULL),(jbitmap ==0));
 
     if (mNativeWindow.get() == NULL || imageplayer == NULL || jbitmap ==0 ) {
@@ -550,7 +552,7 @@ static jint nativeShow(JNIEnv *env, jclass clz, jlong jbitmap, int fit, jboolean
     bitmap->getSkBitmap(&skbitmap);
     ALOGE("nativeShow skColorType %d %d %d",bitmap->colorType(),bitmap->width(),bitmap->height());
 
-    if (mEffector->setImage(&skbitmap, fit, true, movie)
+    if (mEffector->setImage(&skbitmap, fit, true, movie, rotation)
         && !mEffector->isAsyncRender()) {
         auto bmp = mEffector->bitmap();
         uint8_t *pixelBuffer = (uint8_t *) mEffector->bitmap().getPixels();
@@ -796,7 +798,7 @@ static const JNINativeMethod gImagePlayerMethod[] = {
     {"initParam",           "()I",     (void*)initParam},
     {"bindSurface",           "(Landroid/view/Surface;IIZ)V",          (void*)bindSurface },
     {"nativeUnbindSurface",           "()V",          (void*)unbindSurface },
-    {"nativeShow",                "(JIZ)I",                               (void*)nativeShow },
+    {"nativeShow",                "(JIIZ)I",                               (void*)nativeShow },
     {"nativeScale",               "(FFZ)I",                             (void*)nativeScale},
     {"nativeRotate",              "(IZ)I",                               (void*)rotate},
     {"nativeRotateScaleCrop",           "(IFFZ)I",                      (void*)rotateScaleCrop},
