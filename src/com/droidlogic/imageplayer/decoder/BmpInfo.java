@@ -62,7 +62,8 @@ public class BmpInfo {
             int tempHeight = mImagePlayer.getMxH();
             Log.d("TAG", "mBmpWidth" + mBmpWidth + "mTargetWidth" + tempWidth+"-"+mBmpHeight+":"+tempHeight);
 
-            if (mBmpWidth > mImagePlayer.getMxW() || mBmpHeight > mImagePlayer.getMxH()) {
+            if ((mBmpWidth > mImagePlayer.getMxW() && mBmpWidth != mImagePlayer.getMxH())
+                || (mBmpHeight > mImagePlayer.getMxH() && mBmpHeight != mImagePlayer.getMxW())) {
                 double scaleSize = 1.0f* mBmpWidth/mImagePlayer.getMxW() > 1.0f* mBmpHeight/mImagePlayer.getMxH() ?
                             1.0f* mBmpWidth/mImagePlayer.getMxW() : 1.0f* mBmpHeight/mImagePlayer.getMxH();
                 mSampleSize =(int)Math.round(scaleSize);

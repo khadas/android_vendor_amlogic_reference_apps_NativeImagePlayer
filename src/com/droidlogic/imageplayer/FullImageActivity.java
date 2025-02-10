@@ -1124,9 +1124,9 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             Log.i(TAG, "surfaceChanged, format= " + format + ", width= " + width + ", height = " + height);
 
             if (mImagePlayer != null) {
-                if (mImagePlayer.updateWindowDimension(width, height)) {
+               /* if (mImagePlayer.updateWindowDimension(width, height)) {
                     mImagePlayer.show(Matrix.ScaleToFit.CENTER.ordinal());
-                }
+                }*/
             }
         }
 

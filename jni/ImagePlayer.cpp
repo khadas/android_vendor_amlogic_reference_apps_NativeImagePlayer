@@ -364,7 +364,10 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
     GraphicBufferMapper &mapper = GraphicBufferMapper::get();
     status_t err = NO_ERROR;
     int bmpWidth = ((width + 1) & ~1);
-    int frame_width = GRALLOC_ALIGN(bmpWidth, 32);
+    int frame_width =  GRALLOC_ALIGN(bmpWidth, 32);
+    if (height > width && frame_width >= 2176) {
+        frame_width = 2160;
+    }
     int frame_height =((height + 1) & ~1);
     bool clearBuffer = bmpWidth != frame_width;
     ALOGE("render for frame size (%d x %d)-->(%d x %d)",width,height,frame_width,frame_height);
@@ -562,7 +565,6 @@ static jint nativeShow(JNIEnv *env, jclass clz, jlong jbitmap, int fit, int rota
         return render(bmp.width(), bmp.height(), pixelBuffer, bmp.width() * bmp.height(),
                       bmp.colorType());
     }
-
     ALOGE("nativeShow END");
 
     return 0;

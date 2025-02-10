@@ -35,6 +35,9 @@ ImageEffector::ImageEffector(int32_t width, int32_t height, bool gpuRender, OnRe
     FUNC_E();
 
     int alignedWidth = GRALLOC_ALIGN(width, 32);
+    if (height > width && alignedWidth >= 2176) {
+        alignedWidth = 2160;
+    }
     ALOGW_IF(alignedWidth != width, "Aligned width form %d to %d", width, alignedWidth);
     mScreenRect.setWH(alignedWidth, height);
     mGpuRender = gpuRender;
@@ -469,6 +472,9 @@ void ImageEffector::initScreenCanvas(int width, int height) {
     }
 
     int alignedWidth = GRALLOC_ALIGN(width, 32);
+    if (height > width && alignedWidth >= 2176) {
+        alignedWidth = 2160;
+    }
     ALOGW_IF(alignedWidth != width, "initScreenCanvas, Aligned width form %d to %d", width, alignedWidth);
     mScreenRect.setWH(alignedWidth, height);
     malign = (alignedWidth != width);

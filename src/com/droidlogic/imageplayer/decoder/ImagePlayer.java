@@ -44,6 +44,7 @@ import com.droidlogic.app.SystemControlManager;
 import java.io.File;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import android.provider.Settings;
 
 public class ImagePlayer {
     public static final String TAG = "ImagePlayer";
@@ -115,6 +116,7 @@ public class ImagePlayer {
     private float mSy;
     private final int mOsdWidth = getProperties("ro.surface_flinger.max_graphics_width", 3840);
     private final int mOsdHeight = getProperties("ro.surface_flinger.max_graphics_height", 2160);
+    private Context mContext;
     private Runnable preparedDelay = new Runnable() {
         @Override
         public void run() {
@@ -296,6 +298,16 @@ public class ImagePlayer {
 
                     boolean rendered = mBmpInfoHandler.mRendered;
                     int rotation = getJpgExifOrientationRotate(mImageFilePath);
+                    int rotateScreen = Settings.System.getInt(mContext.getContentResolver(), Settings.System.USER_ROTATION, 0);
+                    Log.d(TAG, "user rotate screen:" + rotateScreen);
+                    if (rotateScreen == 1) {
+                        Log.d(TAG, "update window size");
+                        updateWindowSize(mScreenHeight, mScreenWidth);
+                    }
+                    int needport =getProperties("debug.image.port", 0);
+                    if (needport == 1) {
+                        updateWindowSize(mScreenHeight, mScreenWidth);
+                    }
 
                     Log.d(TAG, "mBmpInfo: " + mBmpInfoHandler + "**" + mBmpInfoHandler.mNativeBmpPtr
                             + "  mStatus: " + mStatus + ", rendered: " + rendered);
@@ -325,10 +337,11 @@ public class ImagePlayer {
                         }
                     } else if ((mBmpInfoHandler.mNativeBmpPtr != 0) /*&& mBmpInfoHandler.renderFrame(mShowingFit)*/){
                         Log.d(TAG, "ShowFrame run: start  mBmpInfoHandler.mNativeBmpPtr");
-                        mStatus = Status.PLAYING;
-                        mShowingFit = -1;
+
                         boolean ret =mBmpInfoHandler.renderFrame(mShowingFit, rotation);
                         if (ret) {
+                            mStatus = Status.PLAYING;
+                            mShowingFit = -1;
                             mUiHandler.post(()->updateViewVisibility());
                                 if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
                                     Log.d(TAG, "ShowFrame run played start");
@@ -1062,6 +1075,7 @@ public class ImagePlayer {
         }else {
             initVideoParam();
         }
+        mContext = context;
     }
 
     private native void bindSurface(Surface surface, int surfaceWidth, int surfaceHeight, boolean usingYuv444);
