@@ -290,15 +290,15 @@ void ImageEffector::render() {
         }
         SkCanvas* canvas = mTargetCanvas;
 
-        if (((int)rotation % 90) == 0 && !malign) {
+       /* if (((int)rotation % 90) == 0 && !malign) {
             clearDirtyRegion(canvas, currentRect);
         } else {
             // Clear all if not integer multiples of 90,
             // Can not calculate the dirty region
             canvas->drawColor(SkColorSetARGB(255, 0, 0, 0));
-        }
+        }*/
 
-        //canvas->drawColor(SkColorSetARGB(255, 0, 0, 0));
+        canvas->drawColor(SkColorSetARGB(255, 0, 0, 0));
 
         canvas->save();
         canvas->clipRect(currentRect);

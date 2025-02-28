@@ -273,6 +273,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             Log.e(TAG, "runAndShow pic path empty!");
             return;
         }
+        if (mImagePlayer == null) {
+            Log.e(TAG, "error, mImagePlayer is null");
+            return;
+        }
 
         mImagePlayer.setPrepareListener(this);
 
@@ -581,10 +585,12 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
        // mSurfaceView.setVisibility(View.GONE);
         Log.v(TAG, "mImagePlayer release");
         mScale = SCALE_ORI;
-        mImagePlayer.nativeReset();
-        //mSurfaceView.getHolder().setFixedSize(mImagePlayer.getMxW(),mImagePlayer.getMxH
-        mImagePlayer.release();
-        showBmp();
+        if(mImagePlayer != null) {
+            mImagePlayer.nativeReset();
+            //mSurfaceView.getHolder().setFixedSize(mImagePlayer.getMxW(),mImagePlayer.getMxH
+            mImagePlayer.release();
+            showBmp();
+        }
     }
 
     private void initViews() {
@@ -791,7 +797,9 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             Log.d(TAG, "not current uri,return directly");
             return;
         }
-        mImagePlayer.setPrepareListener(null);
+        if (mImagePlayer != null) {
+            mImagePlayer.setPrepareListener(null);
+        }
     }
 
     @Override
@@ -803,17 +811,22 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         }
         Log.d(TAG, "play error");
         mScale = SCALE_ORI;
-        mImagePlayer.nativeReset();
+        if (mImagePlayer != null) {
+            mImagePlayer.nativeReset();
+            mImagePlayer.release();
+            delaySkip();
+        }
         final String errStr = mCurPicPath + getString(R.string.not_display);
         runOnUiThread(() -> {
             Toast.makeText(this, errStr, Toast.LENGTH_SHORT).show();
         });
-        mImagePlayer.release();
+
         if (mLoadingProgress.getVisibility() == View.VISIBLE) {
             runOnUiThread(() -> {
                 mLoadingProgress.setVisibility(View.GONE);
             });
         }
+
     }
 
     @Override
@@ -839,8 +852,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         if (mDegrees != DEFAULT_DEGREE) {
             mDegrees = DEFAULT_DEGREE;
         }
-        mImagePlayer.show(Matrix.ScaleToFit.CENTER.ordinal());
-        delaySkip();
+        if (mImagePlayer != null) {
+            mImagePlayer.show(Matrix.ScaleToFit.CENTER.ordinal());
+            delaySkip();
+        }
     }
 
     private void restoreView(float scale) {
@@ -953,8 +968,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         super.onStart();
         paused = false;
         Log.d(TAG, "onStart");
+        Log.d(TAG, "create image player");
         mImagePlayer = ImagePlayer.getInstance();
         mImagePlayer.initPlayer(this.getApplicationContext());
+
         showBmp();
         mUIHandler.sendEmptyMessageDelayed(DISMISS_MENU, DISPLAY_MENU_TIME);
     }
@@ -967,6 +984,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
 
         if (mImagePlayer != null) {
             Log.d(TAG, "onStop imageplayer release");
+            mUIHandler.removeCallbacksAndMessages(null);
             mImagePlayer.release();
             mImagePlayer = null;
         }
