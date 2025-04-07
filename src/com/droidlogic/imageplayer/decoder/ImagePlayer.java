@@ -273,6 +273,7 @@ public class ImagePlayer {
                     Log.d(TAG,"releasework"+mBmpInfoHandler);
                     mBmpInfoHandler.release();
                     mBmpInfoHandler = null;
+                    mStatus = Status.IDLE;
                 }
                 nativeRelease();
            }
