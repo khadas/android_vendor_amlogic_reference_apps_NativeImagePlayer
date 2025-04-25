@@ -457,26 +457,27 @@ void  ImageOperator::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,ui
             }
 
             if (yuvOrder) {
-                //yuv
+                //yvu
                 outBuf[outindex++] = colorTransform.y(R, G, B);
-                outBuf[outindex++] = colorTransform.u(R, G, B);
                 outBuf[outindex++] = colorTransform.v(R, G, B);
-            } else {
-                //uvy
                 outBuf[outindex++] = colorTransform.u(R, G, B);
-                outBuf[outindex++] = colorTransform.v(R, G, B);
-                outBuf[outindex++] = colorTransform.y(R, G, B);
-                 /* //use the print value to replace, can cost short time when convert
-                if (stride <= 720) {
 
-                    outBuf[outindex++]  = (0.439216 * R -0.367788 * G + -0.071427 * B) + 0.501961 + 128;
-                    outBuf[outindex++]  = ( -0.148223 * R -0.290993 * G + 0.439216 * B) + 0.501961 +128;
-                    outBuf[outindex++] =  ( 0.256788 * R +0.504129 * G + 0.097906 * B) + 0.062745 + 16;
+            } else {
+                //need change to vuy according to vpp module
+
+                outBuf[outindex++] = colorTransform.v(R, G, B);
+                outBuf[outindex++] = colorTransform.u(R, G, B);
+                outBuf[outindex++] = colorTransform.y(R, G, B);
+                  //use the print value to replace, can cost short time when convert
+                /*if (stride <= 720) {
+                    outBuf[outindex++]  = (0.439216 * R -0.367788 * G + -0.071427 * B) + 0.501961 + 128;//v
+                    outBuf[outindex++]  = ( -0.148223 * R -0.290993 * G + 0.439216 * B) + 0.501961 +128;//u
+                    outBuf[outindex++] =  ( 0.256788 * R +0.504129 * G + 0.097906 * B) + 0.062745 + 16;//y
 
                 } else {
-                    outBuf[outindex++] = (0.439216 * R  -0.398942 * G + -0.040274 * B) +0.501961+ 128;
-                    outBuf[outindex++] = ( -0.100644 * R -0.338572 * G + 0.439216 * B) +0.501961 + 128;
-                    outBuf[outindex++]=  ( 0.182586 * R +0.614231 * G + 0.062007 * B)+ 0.062745 + 16;
+                    outBuf[outindex++] = (0.439216 * R  -0.398942 * G + -0.040274 * B) +0.501961+ 128;//v
+                    outBuf[outindex++] = ( -0.100644 * R -0.338572 * G + 0.439216 * B) +0.501961 + 128;//u
+                    outBuf[outindex++]=  ( 0.182586 * R +0.614231 * G + 0.062007 * B)+ 0.062745 + 16;//y
 
                 }*/
             }
