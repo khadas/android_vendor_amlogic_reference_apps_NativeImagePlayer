@@ -58,6 +58,7 @@ static auto image_am_gralloc_get_omx_osd_producer_usage = []()->uint64_t {
 
     return static_cast<uint64_t>(BufferUsage::VIDEO_DECODER | BufferUsage::GPU_RENDER_TARGET);
 };
+extern int am_gralloc_get_aligned_height(const native_handle_t * hnd);
 
 extern bool am_gralloc_set_uvm_buf_usage(const native_handle_t * hnd, int usage);
 extern void rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, uint8_t* yPlane,
@@ -379,6 +380,11 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
         ALOGE("%s: Dequeue buffer failed: %s (%d)", __FUNCTION__, strerror(-err), err);
         return err;
     }
+     //mod for gralloc align
+    int align_height = am_gralloc_get_aligned_height(buf->handle);
+    ALOGI( "%s:aligned height:%d", __FUNCTION__, align_height);
+
+    //end
     setUvmUsage(buf, 1);
     ALOGE("renderBuf %d %d  %d %d %d",buf->format,buf->stride,buf->width, buf->height, fenceFd);
     Rect bounds(frame_width,frame_height);
@@ -406,7 +412,7 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
         }
 
         uint8_t *yPlane = img;
-        uint8_t *uPlane = img + buf->stride * buf->height;
+        uint8_t *uPlane = img + buf->stride * align_height/* buf->height*/;
         uint8_t *vPlane = uPlane + 1;
         size_t chromaStep = 2;
         size_t yStride = buf->stride;
