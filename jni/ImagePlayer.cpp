@@ -419,13 +419,22 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
         size_t chromaStride = buf->stride;
         uint8_t *pixelBuffer = (uint8_t *) data;
         if (!isShown) return -1;
-        imageplayer->rgbToYuv420(pixelBuffer, width, height, yPlane,
-                                 uPlane, vPlane, chromaStep, yStride, chromaStride, colorType);
 
         if (dump) {
+            uint8_t *uPlane_dump = img + buf->stride *  buf->height;
+            uint8_t *vPlane_dump = uPlane_dump + 1;
+            imageplayer->rgbToYuv420(pixelBuffer, width, height, yPlane,
+                                 uPlane_dump, vPlane_dump, chromaStep, yStride, chromaStride, colorType);
             imageplayer->saveBmp((const char *) img, dumpPath.c_str(),
                                  buf->height * buf->stride * 3 / 2);
         }
+        imageplayer->rgbToYuv420(pixelBuffer, width, height, yPlane,
+                                 uPlane, vPlane, chromaStep, yStride, chromaStride, colorType);
+
+        /*if (dump) {
+            imageplayer->saveBmp((const char *) img, dumpPath.c_str(),
+                                 buf->height * buf->stride * 3 / 2);
+        }*/
     } else { //yuv444
         memset(img, Y_PIXEL_BLACK, buf->height * buf->stride * 3);
         uint8_t *pixelBuffer = (uint8_t *) data;

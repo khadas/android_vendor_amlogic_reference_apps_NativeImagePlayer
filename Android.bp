@@ -76,6 +76,8 @@ cc_library_shared {
         "libEGL",
         "libGLESv1_CM",
         "libGLESv2",
+        "libandroid",
+        "libharfbuzz_ng",
     ],
     include_dirs: [
         "frameworks/native/libs/nativewindow/include",
