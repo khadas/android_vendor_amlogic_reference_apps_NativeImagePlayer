@@ -75,6 +75,11 @@ import androidx.core.app.ActivityCompat;
 import com.droidlogic.imageplayer.decoder.BmpInfoFactory;
 import com.droidlogic.imageplayer.decoder.ImagePlayer;
 
+import android.view.MotionEvent;
+
+
+
+
 public class FullImageActivity extends Activity implements View.OnClickListener, View.OnFocusChangeListener, ImagePlayer.PrepareReadyListener, ActivityCompat.OnRequestPermissionsResultCallback{
     public static final int DISPLAY_MENU_TIME = 5000;
     public static final String ACTION_REVIEW = "com.android.camera.action.REVIEW";
@@ -86,7 +91,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     public static final String VIDE_AXIS_NODE = "/sys/class/video/axis";
     public static final String WINDOW_AXIS_NODE = "/sys/class/graphics/fb0/window_axis";
     public static final String STORAGE_ROOT = "/storage/";
-    private static final String TAG = "FullImageActivity";
+    private static final String TAG = "FullImageActivity_lqj";
     private static final int DISPLAY_PROGRESSBAR = 1000;
     private static final boolean DEBUG = true;
     private static final int REQUEST_EXTERNAL_STORAGE = 1;
@@ -344,6 +349,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         intentFilter.addAction(Intent.ACTION_MEDIA_EJECT);
         intentFilter.addDataScheme("file");
         registerReceiver(mUsbScanner, intentFilter);
+         //hide navigation
+        WindowManager.LayoutParams params = getWindow().getAttributes();
+        params.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE;
+        getWindow().setAttributes(params);
 
         Intent intent = getIntent();
         if (intent.getBooleanExtra(KEY_DISMISS_KEYGUARD, false)) {
@@ -645,6 +654,24 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
 
         mRotateLLay.postDelayed(() -> displayMenu(true), 50);
     }
+
+
+    @Override
+   public boolean dispatchTouchEvent(MotionEvent ev) {
+        Log.d(TAG, "dispatchTouchEvent,Action: " + MotionEvent.actionToString(ev.getAction()));
+        int action = ev.getAction();
+        switch (action) {
+            case MotionEvent.ACTION_UP:
+            if (mMenu.getVisibility() == View.VISIBLE) {
+                 mUIHandler.removeMessages(DISMISS_MENU);
+                 mUIHandler.sendEmptyMessage(DISMISS_MENU);
+            } else {
+                 displayMenu(true);
+            }
+            return true;
+        }
+        return super.dispatchTouchEvent(ev);
+   }
 
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
