@@ -74,6 +74,9 @@ import android.view.animation.ScaleAnimation;
 import androidx.core.app.ActivityCompat;
 import com.droidlogic.imageplayer.decoder.BmpInfoFactory;
 import com.droidlogic.imageplayer.decoder.ImagePlayer;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 
 import android.view.MotionEvent;
 
@@ -142,6 +145,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     private int mTransferY;
     private boolean isScaleModel = false;
     private int mAutoSkipTime;
+    private ExecutorService executor;
     public final BroadcastReceiver mUsbScanner = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -167,7 +171,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             }
         }
     };
-    private ArrayList<Uri> mImageList = new ArrayList<Uri>();
+    private ArrayList<Uri> mImageList = null;
     private ArrayList<String> mPathList = new ArrayList<String>();
     private final int mOsdWidth = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_width", 1920);
     private final int mOsdHeight = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_height", 1080);
@@ -373,12 +377,20 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             return;
         }
 
-        mImageList = initFileList(mUri);
-        if (mImageList == null || mImageList.isEmpty()) {
+        executor = Executors.newSingleThreadExecutor();
+        executor.execute(() -> {
+
+            mImageList = initFileList(mUri);
+            Log.d(TAG, "init File list end:" + mImageList);
+
+        });
+
+
+        /*if (mImageList == null || mImageList.isEmpty()) {
             toastMessage("ERROR: Can not init file list");
             finish();
             return;
-        }
+        }*/
 
         if (ImagePlayer.getProperties("rw.app.imageplayer.debug", false)) {
             initNextButton();
@@ -571,7 +583,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         if (mIsFreezingInput) {
             return;
         }
-
+        if (mImageList == null) {
+            Log.d(TAG, "image list is null, wait a while and return");
+            return;
+        }
         if (mImageList.size() == 0) {
             runOnUiThread(() -> {
                 Toast.makeText(FullImageActivity.this, R.string.list_empty, Toast.LENGTH_LONG).show();
@@ -1022,6 +1037,9 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         super.onDestroy();
         unregisterReceiver(mUsbScanner);
         mUIHandler.removeCallbacksAndMessages(null);
+        if (executor != null) {
+            executor.shutdownNow();
+        }
         Log.d(TAG, "onDestroy()");
         android.os.Process.killProcess(android.os.Process.myPid());
     }

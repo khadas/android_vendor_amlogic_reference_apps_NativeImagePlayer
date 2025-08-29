@@ -117,6 +117,8 @@ public class ImagePlayer {
     private final int mOsdWidth = getProperties("ro.surface_flinger.max_graphics_width", 3840);
     private final int mOsdHeight = getProperties("ro.surface_flinger.max_graphics_height", 2160);
     private Context mContext;
+    private int mCurrentSurfaceWidth;
+    private int mCurrentSurfaceHeight;
     private Runnable preparedDelay = new Runnable() {
         @Override
         public void run() {
@@ -258,6 +260,30 @@ public class ImagePlayer {
             }
             if (ret) {
                 Log.d(TAG, "mStatus:" + mStatus);
+                int imageW = mBmpInfoHandler.getBmpWidth();
+                int imageH = mBmpInfoHandler.getBmpHeight();
+                if (mCurrentSurfaceWidth == 3840 && mCurrentSurfaceHeight == 2160 && imageW <= 1920 && imageH <= 1080) {
+                    Log.d(TAG, "image is small, update surface size to surfaceview size");
+                    int w,h;
+                    if (mSurfaceView != null) {
+                        w = mSurfaceView.getWidth();
+                        h = mSurfaceView.getHeight();
+                    } else {
+                        w = 1920;
+                        h = 1080;
+                    }
+                    Log.d(TAG, "update window size, w:" + w + ",h:" + h);
+                    updateWindowSize(w, h);
+                    mCurrentSurfaceWidth = w;
+                    mCurrentSurfaceHeight = h;
+                } else if (mCurrentSurfaceHeight < mScreenHeight && mCurrentSurfaceWidth < mScreenWidth
+                           && imageH >= mScreenHeight && imageW >= mScreenWidth) {
+                    Log.d(TAG, "large image, update window size to screen size");
+                    updateWindowSize(mScreenWidth, mScreenHeight);
+                    mCurrentSurfaceWidth = mScreenWidth;
+                    mCurrentSurfaceHeight = mScreenHeight;
+
+                }
 
                 mWorkHandler.removeCallbacks(decodeRunnable);
                 mWorkHandler.post(decodeRunnable);
@@ -376,8 +402,8 @@ public class ImagePlayer {
                 mIsShowToOsd = isDisplayToOsd(mImageFilePath);
                 if (mBitmap != null && mIsShowToOsd) {
                     Log.d(TAG, "has bitmap, use it directly");
-                    Drawable drawable = new BitmapDrawable(mBitmap);
-                    mUiHandler.post(()->setDataSourceInternal(mImageFilePath, drawable));
+                    //Drawable drawable = new BitmapDrawable(mBitmap);
+                    mUiHandler.post(()->setDataSourceInternal(mImageFilePath, null));
                 } else {
                     mUiHandler.post(()->setDataSourceInternal(mImageFilePath, null));
                 }
@@ -710,6 +736,8 @@ public class ImagePlayer {
             Log.i(TAG, "bindSurface, Screen size: [" + fSurfaceWidth + " x " + fSurfaceHeight +
                     "], usingYuv444: " + mVideoImageUsingYuv444);
             bindSurface(holder.getSurface(), fSurfaceWidth, fSurfaceHeight, mVideoImageUsingYuv444);
+            mCurrentSurfaceWidth = fSurfaceWidth;
+            mCurrentSurfaceHeight = fSurfaceHeight;
             bindSurface = true;
         });
 
@@ -797,7 +825,7 @@ public class ImagePlayer {
             Point p = getInitialFrameSize();
             mSurfaceWidth = p.x;
             mSurfaceHeight = p.y;
-            setPaintSize(1,1);
+            //setPaintSize(1,1);
         }
 
         return true;
@@ -1052,7 +1080,7 @@ public class ImagePlayer {
                 mScreenWidth = Integer.parseInt(axisStr[0]);
                 mScreenHeight = Integer.parseInt(axisStr[1]);
                 return true;
-            }catch(Exception ex){
+            } catch(Exception ex){
                 return false;
             }
         }
