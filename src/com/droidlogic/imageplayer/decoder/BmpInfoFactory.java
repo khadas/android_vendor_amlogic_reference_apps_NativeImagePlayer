@@ -24,6 +24,12 @@ public class BmpInfoFactory {
                 return new BmpInfo();
             }
             return info;
+        } else if (ImagePlayer.getProperties("debug.imageplayer.mediacodec", true)
+            && mimeType.contains("image/jpeg")
+            && !ImagePlayer.getProperties(ImagePlayer.PROP_VIDEO_IMAGE_FORMAT_YUV444, false)) {
+            // Prefer MediaCodec hardware decoding for JPEG
+            Log.d(TAG, "Creating MediaCodecBmpInfo for JPEG hardware decode: " + filePath);
+            return new MediaCodecBmpInfo();
         }
         return new BmpInfo();
     }
@@ -41,6 +47,9 @@ public class BmpInfoFactory {
                     MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension.toLowerCase());
             if (mimeType != null) {
                 return mimeType;
+            }
+            if (extension.contains("mpo") ||extension.contains("jps")) {
+                return "image/" + extension;
             }
         }
         return "application/octet-stream";

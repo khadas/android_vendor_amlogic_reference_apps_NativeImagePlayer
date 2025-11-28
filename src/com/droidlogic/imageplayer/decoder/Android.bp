@@ -1,0 +1,66 @@
+// Copyright (C) 2014 The Android Open Source Project
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//      http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package {
+    default_applicable_licenses: ["vendor_amlogic_imageplayer_jar_license"],
+}
+
+license {
+    name: "vendor_amlogic_imageplayer_jar_license",
+    visibility: [":__subpackages__"],
+    license_kinds: [
+        "SPDX-license-identifier-Apache-2.0",
+        "SPDX-license-identifier-BSD",
+    ],
+}
+
+java_library {
+    name: "nativeimageplay_Lib",
+    srcs: [
+        "**/*.java",
+    ],
+    vendor: true,
+    sdk_version: "system_current",
+    min_sdk_version: "21",
+
+
+     static_libs: [
+        "droidlogicLib",
+    "androidx.annotation_annotation",
+     ]
+}
+
+java_library {
+    name: "nativeimageplayerLib",
+    dxflags: ["--core-library"],
+    vendor: true,
+
+    sdk_version: "system_current",
+    installable: true,
+    min_sdk_version: "21",
+
+
+    static_libs: [
+        "nativeimageplay_Lib",
+    ],
+
+}
+
+//copy xml to permissions directory
+prebuilt_etc {
+    name: "nativeimageplayerLib.xml",
+    vendor: true,
+    src: "nativeimageplayerLib.xml",
+    sub_dir: "permissions",
+}

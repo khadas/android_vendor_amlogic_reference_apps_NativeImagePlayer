@@ -17,6 +17,9 @@ android_app {
 
     //compile_multilib: "both",
     srcs: ["src/**/*.java"],
+    exclude_srcs: [
+        "src/com/droidlogic/imageplayer/decoder/**/*.java",
+    ],
     jni_libs: ["libimage_jni"],
     system_ext_specific: true,
     certificate: "platform",
@@ -27,6 +30,7 @@ android_app {
         "droidlogicLib",
         "androidx.appcompat_appcompat",
         "androidx-constraintlayout_constraintlayout",
+        "nativeimageplay_Lib",
     ],
     optimize: {
         enabled: false,
@@ -35,68 +39,5 @@ android_app {
 
     dex_preopt: {
         enabled: true,
-    },
-}
-
-cc_defaults {
-    name: "skia_default",
-    defaults: ["skia_deps",],
-    include_dirs: [
-            "external/skia/include",
-            "external/skia/include/codec",
-            "external/skia/include/core",
-    ],
-
-    whole_static_libs: ["libskia"],
-}
-
-cc_library_shared {
-    name: "libimage_jni",
-    defaults: [
-        "skia_default",
-    ],
-    srcs: ["jni/*.cpp"],
-    system_ext_specific: true,
-    //compile_multilib: "both",
-    shared_libs: [
-        "libandroidfw",
-        "libbase",
-        "libcutils",
-        "libutils",
-        "libhwui",
-        "libgui",
-        "libui",
-        "libandroid_runtime",
-        "liblog",
-        "libhardware",
-        "libnativehelper",
-        "libhardware_legacy",
-        "libstagefright_foundation",
-        "libamgralloc_ext",
-        "libEGL",
-        "libGLESv1_CM",
-        "libGLESv2",
-        "libandroid",
-        "libharfbuzz_ng",
-    ],
-    include_dirs: [
-        "frameworks/native/libs/nativewindow/include",
-        "frameworks/native/libs/arect/include",
-        "hardware/amlogic/gralloc/amlogic",
-        "hardware/amlogic/gralloc/src",
-        "hardware/amlogic/gralloc/src/include",
-        "vendor/amlogic/common/frameworks/services",
-    ],
-    header_libs: [
-        "libhwui_internal_headers",
-        "android_graphics_jni_headers",
-    ],
-    cflags: [
-        "-Wall",
-        "-Wextra",
-        "-Wno-unused-parameter",
-    ],
-    sanitize: {
-        scs: true,
     },
 }

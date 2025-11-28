@@ -44,6 +44,9 @@ import android.view.Surface;
 import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.widget.FrameLayout;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
@@ -94,7 +97,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     public static final String VIDE_AXIS_NODE = "/sys/class/video/axis";
     public static final String WINDOW_AXIS_NODE = "/sys/class/graphics/fb0/window_axis";
     public static final String STORAGE_ROOT = "/storage/";
-    private static final String TAG = "FullImageActivity_lqj";
+    private static final String TAG = "FullImageActivity";
     private static final int DISPLAY_PROGRESSBAR = 1000;
     private static final boolean DEBUG = true;
     private static final int REQUEST_EXTERNAL_STORAGE = 1;
@@ -146,6 +149,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     private boolean isScaleModel = false;
     private int mAutoSkipTime;
     private ExecutorService executor;
+    private ImageView fastShowImageView;
+    private boolean isSetDisplay = false;
+    private boolean isSurfaceCreated = false;
+
     public final BroadcastReceiver mUsbScanner = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -173,8 +180,8 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     };
     private ArrayList<Uri> mImageList = null;
     private ArrayList<String> mPathList = new ArrayList<String>();
-    private final int mOsdWidth = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_width", 1920);
-    private final int mOsdHeight = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_height", 1080);
+    //private final int mOsdWidth = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_width", 1920);
+   // private final int mOsdHeight = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_height", 1080);
     private String mCurrenAXIS;
     private int mSlideIndex;
     private int mDegrees;
@@ -273,6 +280,43 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         return url != null && (url.startsWith("http") || url.startsWith("https"));
     }
 
+
+    private static int calculateInSampleSize(BitmapFactory.Options options, int reqWidth, int reqHeight) {
+        int height = options.outHeight;
+        int width = options.outWidth;
+        int inSampleSize = 1;
+        if (height > reqHeight || width > reqWidth) {
+            final int halfHeight = height / 2;
+            final int halfWidth = width / 2;
+            while ((halfHeight / inSampleSize) >= reqHeight && (halfWidth / inSampleSize) >= reqWidth) {
+                inSampleSize *= 2;
+            }
+        }
+        return inSampleSize;
+    }
+
+    private Bitmap decodeScaledBitmap(String path, int reqWidth, int reqHeight) {
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, options);
+        options.inSampleSize = calculateInSampleSize(options, reqWidth, reqHeight);
+        options.inJustDecodeBounds = false;
+        options.inPreferredConfig = Bitmap.Config.RGB_565;
+        return BitmapFactory.decodeFile(path, options);
+    }
+
+
+    private int[] getTargetSizeForFastView() {
+        int w = fastShowImageView != null ? fastShowImageView.getWidth() : 0;
+        int h = fastShowImageView != null ? fastShowImageView.getHeight() : 0;
+        if (w <= 0 || h <= 0) {
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            w = dm.widthPixels;
+            h = dm.heightPixels;
+        }
+        return new int[]{w, h};
+    }
+
     private void runAndShow() {
         mCurPicPath = getPathByUri(mUri);
         Log.d(TAG, "runAndShow mCurPicPath " + mCurPicPath);
@@ -299,6 +343,8 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     }
 
     public void adjustViewSize(int degree, float scale) {
+        int mOsdWidth = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_width", 1920);
+        int mOsdHeight = ImagePlayer.getProperties("ro.surface_flinger.max_graphics_height", 1080);
         runOnUiThread(() -> {
             int srcW = mImagePlayer.getBmpWidth();
             int srcH = mImagePlayer.getBmpHeight();
@@ -346,29 +392,123 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         //verifyStoragePermissions(this);//no need this for system app, will cause ui stop 1-2S sometimes
+        Log.d(TAG, "onCreate");
         setContentView(R.layout.activity_main);
         initViews();
+        FrameLayout root = findViewById(R.id.root);
+        mSurfaceView = new SurfaceView(this);
+        mSurfaceView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        mSurfaceView.getHolder().addCallback(new SurfaceCallback());
+        mSurfaceView.getHolder().setKeepScreenOn(true);
+        mSurfaceView.getHolder().setType(SurfaceHolder.SURFACE_TYPE_PUSH_BUFFERS);
+        mSurfaceView.getHolder().setFormat(PixelFormat.RGBA_8888);
 
-        IntentFilter intentFilter = new IntentFilter();
-        intentFilter.addAction(Intent.ACTION_MEDIA_EJECT);
-        intentFilter.addDataScheme("file");
-        registerReceiver(mUsbScanner, intentFilter);
-         //hide navigation
+        mSurfaceView.setFocusable(true);
+        mSurfaceView.setFocusableInTouchMode(true);
+        mSurfaceView.setOnClickListener(this);
+
+
+        root.addView(mSurfaceView);
+        //hide navigation
         WindowManager.LayoutParams params = getWindow().getAttributes();
         params.systemUiVisibility = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE;
         getWindow().setAttributes(params);
 
-        Intent intent = getIntent();
-        if (intent.getBooleanExtra(KEY_DISMISS_KEYGUARD, false)) {
-            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
-        }
 
+        Intent intent = getIntent();
         mUri = intent.getData();
         if (mUri == null) {
             Log.e(TAG, "onCreate uri null! ");
             finish();
             return;
         }
+        final String quickPath = (mCurPicPath != null && !mCurPicPath.isEmpty())
+                ? mCurPicPath
+                : getPathByUri(mUri);
+        BitmapFactory.Options boundsOpt = new BitmapFactory.Options();
+        boundsOpt.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(quickPath, boundsOpt);
+        int origW = boundsOpt.outWidth;
+        int origH = boundsOpt.outHeight;
+        if (ImagePlayer.getProperties("debug.imageplayer.fastplay", true) && (origW > 0 && origH > 0 && origW <= 3840 && origH <= 2160)) {
+             mLoadingProgress.setVisibility(View.GONE);
+             fastShowImageView = new ImageView(this);
+             fastShowImageView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+             fastShowImageView.setLayoutParams(new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+             root.addView(fastShowImageView);
+             new Thread(() -> {
+                int[] target = getTargetSizeForFastView();
+                Bitmap bmp = decodeScaledBitmap(quickPath, target[0], target[1]);
+                if (bmp != null) {
+                    runOnUiThread(() -> {
+                        try {
+                            fastShowImageView.setImageBitmap(bmp);
+                            Log.d(TAG, "show bitmap scaled: " + bmp.getWidth() + "x" + bmp.getHeight());
+                        } catch (RuntimeException e) {
+                            Log.e(TAG, "Failed to draw bitmap on Canvas", e);
+                            fastShowImageView.setImageDrawable(null);
+                        } finally {
+                            if (mImagePlayer == null) {
+                                mImagePlayer = ImagePlayer.getInstance();
+                                mImagePlayer.initPlayer(getApplicationContext());
+
+                                if (mImagePlayer != null && !isSetDisplay && isSurfaceCreated) {
+                                    Log.d(TAG, "set display--");
+                                    mImagePlayer.setDisplay(mSurfaceView);
+                                }
+                                showBmp();
+
+                                executor = Executors.newSingleThreadExecutor();
+                                executor.execute(() -> {
+                                    mImageList = initFileList(mUri);
+                                    Log.d(TAG, "init File list end:" + mImageList);
+                                });
+                            }
+                        }
+                    });
+                }
+            }).start();
+        } else {
+
+            //runOnUiThread(() -> {
+                //fastShowImageView.setVisibility(View.GONE);
+                fastShowImageView = null;
+                mLoadingProgress.bringToFront();
+                mLoadingProgress.setVisibility(View.VISIBLE);
+                mLoadingProgress.requestLayout();
+
+                if (mImagePlayer == null) {
+                    mImagePlayer = ImagePlayer.getInstance();
+                    mImagePlayer.initPlayer(getApplicationContext());
+                }
+                if (mImagePlayer != null && !isSetDisplay && isSurfaceCreated) {
+                    Log.d(TAG, "set display-- (no quick show)");
+                    mImagePlayer.setDisplay(mSurfaceView);
+                }
+                showBmp();
+                executor = Executors.newSingleThreadExecutor();
+                executor.execute(() -> {
+                    mImageList = initFileList(mUri);
+                    Log.d(TAG, "init File list end:" + mImageList);
+                });
+           // });
+        }
+
+        IntentFilter intentFilter = new IntentFilter();
+        intentFilter.addAction(Intent.ACTION_MEDIA_EJECT);
+        intentFilter.addDataScheme("file");
+        registerReceiver(mUsbScanner, intentFilter);
+
+
+        if (intent.getBooleanExtra(KEY_DISMISS_KEYGUARD, false)) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        }
+
+
 
         Log.d(TAG, "mUri= " + mUri);
         if (!isValidImage(mUri)) {
@@ -377,13 +517,6 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             return;
         }
 
-        executor = Executors.newSingleThreadExecutor();
-        executor.execute(() -> {
-
-            mImageList = initFileList(mUri);
-            Log.d(TAG, "init File list end:" + mImageList);
-
-        });
 
 
         /*if (mImageList == null || mImageList.isEmpty()) {
@@ -638,15 +771,18 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         mScaleDown.setOnFocusChangeListener(this);
         mTimerSet.setOnFocusChangeListener(this);
 
+        /*fastShowImageView = findViewById(R.id.show_picture);
         mSurfaceView = findViewById(R.id.surfaceview_show_picture);
         mSurfaceView.getHolder().addCallback(new SurfaceCallback());
         mSurfaceView.getHolder().setKeepScreenOn(true);
         mSurfaceView.getHolder().setType(SurfaceHolder.SURFACE_TYPE_PUSH_BUFFERS);
         mSurfaceView.getHolder().setFormat(PixelFormat.RGBA_8888);
-//        mSurfaceView.getHolder().setFormat(258);
+
         mSurfaceView.setFocusable(true);
         mSurfaceView.setFocusableInTouchMode(true);
         mSurfaceView.setOnClickListener(this);
+        */
+
         mMenu = findViewById(R.id.menu_layout);
         mLoadingProgress = findViewById(R.id.loading_image);
         mMenuOutAnimation = AnimationUtils.loadAnimation(this, R.anim.menu_out);
@@ -716,7 +852,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
                     if (isScaleModel) {
                         restoreView(1);
                     } else {
-                        FullImageActivity.this.finish();
+                         FullImageActivity.this.finish();
                     }
                 }
             }
@@ -782,6 +918,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             Log.e(TAG, "rotateRight imageplayer null");
             return;
         }
+
         int mPredegree = mDegrees;
         if (right) {
             mDegrees += ROTATION_DEGREE;
@@ -799,18 +936,20 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
 
     private boolean translate(int x, int y) {
         if (mScale <= 1.0f) return false;
-        Log.d("TAG", "translate" + x + ";" + y+"mDegress");
-        int xaxis = x;
-        int yaxis = y;
-        int tempX = mTransferX + xaxis;
-        int tempY = mTransferY + yaxis;
-//        int step = (int) ((mScale * 10 - SCALE_ORI * 10) / (SCALE_RATIO * 10));
-//        if (Math.abs(tempX) > step || Math.abs(tempY) > step) {
-//            return false;
-//        }
-        mImagePlayer.setTranslate(tempX , tempY ,mScale);
-        mTransferX = tempX;
-        mTransferY = tempY;
+        Log.d(TAG, "translate input dx=" + x + " dy=" + y + " scale=" + mScale + " degree=" + mDegrees);
+        int tempX = mTransferX + x;
+        int tempY = mTransferY + y;
+
+        int[] limits = mImagePlayer.getTranslateLimits();
+        int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
+        int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
+        int clampedX = Math.max(-maxX, Math.min(tempX, maxX));
+        int clampedY = Math.max(-maxY, Math.min(tempY, maxY));
+
+        Log.d(TAG, "translate: acc=(" + tempX + "," + tempY + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ")");
+        mImagePlayer.setTranslate(clampedX , clampedY , mScale);
+        mTransferX = clampedX;
+        mTransferY = clampedY;
         return true;
     }
 
@@ -830,6 +969,7 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
 
     @Override
     public void played(String uriStr) {
+        Log.d(TAG, "played--" + uriStr);
         if (mLoadingProgress.getVisibility() == View.VISIBLE) {
             runOnUiThread(() -> {
                 mLoadingProgress.setVisibility(View.GONE);
@@ -841,7 +981,17 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         }
         if (mImagePlayer != null) {
             mImagePlayer.setPrepareListener(null);
-        }
+
+
+             if (fastShowImageView != null && fastShowImageView.getVisibility() == View.VISIBLE ) {
+                 // flash
+                  mUIHandler.postDelayed(() -> {
+                      fastShowImageView.setVisibility(View.GONE);
+                  }, 300);
+            }
+
+      }
+
     }
 
     @Override
@@ -1010,12 +1160,12 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         super.onStart();
         paused = false;
         Log.d(TAG, "onStart");
-        Log.d(TAG, "create image player");
+       /* Log.d(TAG, "create image player");
         mImagePlayer = ImagePlayer.getInstance();
         mImagePlayer.initPlayer(this.getApplicationContext());
 
         showBmp();
-        mUIHandler.sendEmptyMessageDelayed(DISMISS_MENU, DISPLAY_MENU_TIME);
+        mUIHandler.sendEmptyMessageDelayed(DISMISS_MENU, DISPLAY_MENU_TIME);*/
     }
 
     @Override
@@ -1040,8 +1190,8 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         if (executor != null) {
             executor.shutdownNow();
         }
-        Log.d(TAG, "onDestroy()");
-        android.os.Process.killProcess(android.os.Process.myPid());
+        Log.d(TAG, "onDestroy()--no kill");
+        //android.os.Process.killProcess(android.os.Process.myPid());
     }
 
     /* (non-Javadoc)
@@ -1195,10 +1345,13 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
 
         @Override
         public void surfaceCreated(SurfaceHolder holder) {
+            Log.d(TAG, "surface created");
+            isSurfaceCreated = true;
             if (mImagePlayer != null) {
                 long time = System.currentTimeMillis();
                 mImagePlayer.setDisplay(mSurfaceView);
                 Log.d(TAG, "surfaceCreated setDisplay end"+(System.currentTimeMillis()-time));
+                isSetDisplay = true;
             }
         }
 
@@ -1215,5 +1368,4 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
     void showBmp() {
         runAndShow();
     }
-
 }

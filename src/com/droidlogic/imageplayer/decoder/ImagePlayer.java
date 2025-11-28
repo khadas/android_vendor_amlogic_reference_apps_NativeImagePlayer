@@ -46,7 +46,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import android.provider.Settings;
 
-public class ImagePlayer {
+public  class ImagePlayer {
     public static final String TAG = "ImagePlayer";
     public static int STEP = 100;
     private static final String AXIS = "/sys/class/video/device_resolution";
@@ -60,15 +60,15 @@ public class ImagePlayer {
     private static final String PROP_VIEW_MODE = "debug.imageplayer.view_mode";
     private static final String PROP_SHOW_IMG_INFO = "debug.imageplayer.show_img_info";
     private static final String PROP_OSD_LIMITED_SIZE = "debug.imageplayer.osd_limited_size";
-    private static final String PROP_VIDEO_IMAGE_FORMAT_YUV444 = "debug.imageplayer.video_fmt_444";
-    private final int mOsdMaxImagePixels;
+    public static final String PROP_VIDEO_IMAGE_FORMAT_YUV444 = "debug.imageplayer.video_fmt_444";
+    private  int mOsdMaxImagePixels;
 
     private int mShowingFit = -1;
     private int mViewMode;
     private final boolean mShowImageInfo;
     private final boolean mVideoImageUsingYuv444;
     private boolean mIsShowToOsd = true;
-    private Size mOsdLimitedSize;
+    private Size mOsdLimitedSize = null;
     private String mDebugImageInfo = "";
     private Bitmap mBitmap;
 
@@ -95,7 +95,7 @@ public class ImagePlayer {
     Object lockObject = new Object();
     BmpInfo mBmpInfoHandler;
     BmpInfo mLastBmpInfo;
-    boolean bindSurface;
+    public boolean bindSurface;
     private int mScreenHeight;
     private int mScreenWidth;
     private int mSurfaceHeight;
@@ -189,6 +189,9 @@ public class ImagePlayer {
                 return true;
             }
             if (!(mBmpInfoHandler instanceof GifBmpInfo) && mBmpInfoHandler.mNativeBmpPtr != 0) {
+                return true;
+            }
+            if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && ((MediaCodecBmpInfo)mBmpInfoHandler).mDecodedBitmap != null) {
                 return true;
             }
         }
@@ -385,8 +388,43 @@ public class ImagePlayer {
 
                             }
                         }
+                    } else if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && ((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 ) {
+                        Log.d(TAG, "showFrame mediaCodec yuv mode");
+                        boolean ret = mBmpInfoHandler.renderFrame(mShowingFit, rotation);
+                        if (ret) {
+                            mStatus = Status.PLAYING;
+                            mShowingFit = -1;
+                            mUiHandler.post(()->updateViewVisibility());
+                                if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
+                                    Log.d(TAG, "ShowFrame run played start");
+                                    mReadyListener.played(mBmpInfoHandler.filePath);
+
+                                    Log.d(TAG, "ShowFrame run played end");
+                                }
+                            Log.d(TAG, "ShowFrame ok");
+                        } else {
+                             Log.e(TAG, "show frame fail");
+                             if (!rendered && mReadyListener != null ) {
+                                Log.e(TAG, "cannot display");
+                                mReadyListener.playerr(mBmpInfoHandler.filePath);
+
+                            }
+                        }
+                    } else {
+                        Log.d(TAG, "go here");
                     }
-                } else {
+               } else if (getProperties(MediaCodecImageDecoder.PROP_DIRECT_SURFACE_OUTPUT, true)) {
+                   Log.d(TAG, "has direct to surfaceView, no need show");
+                    mStatus = Status.PLAYING;
+                    if (mReadyListener != null && mBmpInfoHandler != null) {
+                        Log.d(TAG, "ShowFrame run played start");
+                        mReadyListener.played(mBmpInfoHandler.filePath);
+
+                        Log.d(TAG, "ShowFrame run played end");
+                   }
+                   Log.d(TAG, "ShowFrame ok");
+               } else {
+                    Log.d(TAG,"here--3");
                     mWorkHandler.postDelayed(ShowFrame, 200);
                 }
             }
@@ -401,7 +439,7 @@ public class ImagePlayer {
                 Log.d(TAG, "setDataSourceCheckedWork enter");
                 mIsShowToOsd = isDisplayToOsd(mImageFilePath);
                 if (mBitmap != null && mIsShowToOsd) {
-                    Log.d(TAG, "has bitmap, use it directly");
+                    Log.d(TAG, "has bitmap");
                     //Drawable drawable = new BitmapDrawable(mBitmap);
                     mUiHandler.post(()->setDataSourceInternal(mImageFilePath, null));
                 } else {
@@ -415,7 +453,7 @@ public class ImagePlayer {
     };
 
     private ImagePlayer() {
-        mTransaction = new SurfaceControl.Transaction();
+        //mTransaction = new SurfaceControl.Transaction();
         mViewMode = getProperties(PROP_VIEW_MODE, VIEW_MODE_VC_UHD);
         mShowImageInfo = getProperties(PROP_SHOW_IMG_INFO, false);
         mVideoImageUsingYuv444 = getProperties(PROP_VIDEO_IMAGE_FORMAT_YUV444, false);
@@ -449,9 +487,35 @@ public class ImagePlayer {
 
     public native static int nativeRotateScaleCrop(int ori, float sx, float sy, boolean redraw);
 
-    public native static int nativeTransform(int ori, float sx, float sy, int left, int right, int top, int bottom, int step);
-
     public native static int updateWindowSize(int width, int height);
+
+
+    public native static int[] nativeGetTranslateLimits();
+
+
+    public native static int[] nativeGetCurrentTranslate();
+
+    public int[] getTranslateLimits() {
+        try {
+            int[] limits = nativeGetTranslateLimits();
+            Log.d(TAG, "getTranslateLimits: " + (limits == null ? "null" : ("[" + limits[0] + "," + limits[1] + "]")));
+            return limits;
+        } catch (Throwable t) {
+            Log.w(TAG, "getTranslateLimits JNI failed", t);
+            return null;
+        }
+    }
+
+    public int[] getCurrentTranslate() {
+        try {
+            int[] current = nativeGetCurrentTranslate();
+            Log.d(TAG, "getCurrentTranslate: " + (current == null ? "null" : ("[" + current[0] + "," + current[1] + "]")));
+            return current;
+        } catch (Throwable t) {
+            Log.w(TAG, "getCurrentTranslate JNI failed", t);
+            return null;
+        }
+    }
 
     private void appendDebugInfo(String infoSegment, boolean post) {
         if (mShowImageInfo) {
@@ -730,6 +794,15 @@ public class ImagePlayer {
             Log.w(TAG, "bindSurface, Can not recognized screen size, using view size");
         }
 
+        if (mBmpInfoHandler != null ) {
+                int imageW = mBmpInfoHandler.getBmpWidth();
+                int imageH = mBmpInfoHandler.getBmpHeight();
+                if (surfaceWidth == 3840 && surfaceHeight ==2160 && imageW <= 1920 && imageH <= 1080 ) {
+                    surfaceWidth = mSurfaceView.getWidth();
+                    surfaceHeight = mSurfaceView.getHeight();
+                }
+        }
+
         final int fSurfaceWidth = surfaceWidth;
         final int fSurfaceHeight = surfaceHeight;
         mWorkHandler.post(() -> {
@@ -791,7 +864,7 @@ public class ImagePlayer {
      * @return
      */
     public boolean show(int fit) {
-        Log.d(TAG,"show"+mStatus+" "+mSurfaceView);
+        Log.d(TAG,"show "+mStatus+" "+mSurfaceView);
         if (mStatus != Status.PREPARED && mStatus != Status.PLAYING) {
             return false;
         }
@@ -821,6 +894,19 @@ public class ImagePlayer {
                 mWorkHandler.postDelayed(reshow, 200);
                 return false;
             }
+            if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && (((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 || !((MediaCodecBmpInfo)mBmpInfoHandler).isUseMediaCodec())) {
+                Log.d(TAG, "jpeg----bindsurface");
+                if (!bindSurface) {
+                   bindSurface(mSurfaceView.getHolder());
+                }
+            }
+            if (!(mBmpInfoHandler instanceof MediaCodecBmpInfo)) {
+                Log.d(TAG, "not jpeg---bindsurface");
+                if (!bindSurface) {
+                   bindSurface(mSurfaceView.getHolder());
+                }
+            }
+
             mWorkHandler.post(ShowFrame);
             Point p = getInitialFrameSize();
             mSurfaceWidth = p.x;
@@ -899,7 +985,6 @@ public class ImagePlayer {
         if (mEmbeddedView != null) {
             mEmbeddedView.release();
         }
-
         mEmbeddedView = new EmbeddedView(surfaceview.getContext());
         mEmbeddedView.mountTo(surfaceview, ()->{
             mOsdImageView = mEmbeddedView.getOsdView();
@@ -907,9 +992,12 @@ public class ImagePlayer {
             mSurfaceView = mEmbeddedView.getSurfaceView();
             Log.d(TAG, "mSurfaceView and mOsdImageView is ready");
             surfaceview.setFocusable(false);
-            bindSurface(mSurfaceView.getHolder());
+            //bindSurface(mSurfaceView.getHolder());
         }, surfaceview.getWidth(), surfaceview.getHeight());
 
+    }
+    public SurfaceView getSurfaceView() {
+        return mSurfaceView;
     }
     private void setPaintSize(float sx,float sy) {
         int frameWidth = (int)(mSurfaceWidth*sx);
@@ -950,15 +1038,25 @@ public class ImagePlayer {
 
         return 0;
     }
+    private Runnable scaleWork = new Runnable() {
+            @Override
+           public void run() {
+              synchronized(lockObject) {
+                   nativeScale(mSx, mSy, mredraw);
+              }
+           }
+       };
 
     public int setScale(float sx, float sy) {
         if (mIsShowToOsd) {
             mOsdImageView.scale(sx, sy).commit();
         } else {
-            boolean redraw = true;
-            synchronized (lockObject) {
-                mWorkHandler.post(() -> nativeScale(sx, sy, redraw));
-            }
+            mWorkHandler.removeCallbacks(rotateWork);
+            mredraw = true;
+            mSx = sx;
+            mSy = sy;
+            mWorkHandler.post(scaleWork);
+
         }
         //setPaintSize(sx,sy);
         return 0;
@@ -968,52 +1066,19 @@ public class ImagePlayer {
         if (mIsShowToOsd) {
             mOsdImageView.translate(xpos, ypos).commit();
         } else {
+
+            int[] limits = getTranslateLimits();
+            int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
+            int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
+            int clampedX = Math.max(-maxX, Math.min(xpos, maxX));
+            int clampedY = Math.max(-maxY, Math.min(ypos, maxY));
+            Log.d(TAG, "setTranslate: in=(" + xpos + "," + ypos + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ") scale=" + scale);
             boolean redraw = true;
             synchronized(lockObject) {
-                mWorkHandler.post(()->nativeTranslate(xpos, ypos, redraw));
+                mWorkHandler.post(() -> nativeTranslate(clampedX, clampedY, redraw));
             }
         }
-//        mWorkHandler.removeCallbacks(ShowFrame);
-//        int frameWidth = (int)(mSurfaceWidth*scale);
-//        int frameHeight = (int)(mSurfaceHeight*scale);
-//        int top = (mOsdHeight - frameHeight)/2;
-//        int left = (mOsdWidth - frameWidth)/2;
-//        Log.d(TAG,"setTranslate("+xpos+" "+ypos+")top "+top+" left "+left+" scale "+scale);
-//        if (left > 0) {
-//            xpos = 0;
-//        }
-//        if (top > 0) {
-//            ypos = 0;
-//        }
-//        if (xpos == 0 && ypos == 0) return -1;
-//        int step = (int)((scale*10-10)/2);
-//        int xStep = Math.abs(left/step);
-//        int yStep = Math.abs(top/step);
-//        Log.d(TAG,"step"+step+" "+xStep+ "yStep"+yStep);
-//        top -= ypos*yStep;
-//        left -= xpos*xStep;
-//        Log.d(TAG,"top"+top+"left"+left+"step"+step);
-//        if (Math.abs(xpos) == step || Math.abs(ypos) == step) {
-//            if (xpos == -step) {
-//                left = 0;
-//            }
-//            if (ypos == -step) {
-//                top = 0;
-//            }
-//            if (xpos == step) {
-//                left = (mOsdWidth - frameWidth);
-//            }
-//            if (ypos == step) {
-//                top = (mOsdHeight - frameHeight);
-//            }
-//        }
-//
-//        Log.d(TAG,"setTranslate, ("+left+" "+top+" "+(left+frameWidth)+" "+(top+frameHeight)+")");
-//        SurfaceControl sc = mSurfaceView.getSurfaceControl();
-//        mTransaction.setVisibility(sc, true)
-//                        .setGeometry(sc, null, new Rect(left, top, left+frameWidth, top+frameHeight), Surface.ROTATION_0)
-//                        .setBufferSize(sc,frameWidth,frameHeight)
-//                        .apply();
+        //setPaintSize(sx,sy);
         return 0;
     }
 
@@ -1067,7 +1132,7 @@ public class ImagePlayer {
             bindSurface = false;
             nativeUnbindSurface();
         }
-        mSurfaceView = null;
+        //mSurfaceView = null;
     }
     private boolean checkVideoAxis() {
         SystemControlManager mSystemControlManager = SystemControlManager.getInstance();
@@ -1105,6 +1170,9 @@ public class ImagePlayer {
             initVideoParam();
         }
         mContext = context;
+        mCurrentSurfaceWidth = mSurfaceWidth;
+        mCurrentSurfaceHeight = mSurfaceHeight;
+        Log.d(TAG, "mCurrentSurfaceWidth:" + mCurrentSurfaceWidth + ",mCurrentSurfaceHeight:" + mCurrentSurfaceHeight);
     }
 
     private native void bindSurface(Surface surface, int surfaceWidth, int surfaceHeight, boolean usingYuv444);

@@ -4,7 +4,6 @@
 #include <fcntl.h>
 #include <math.h>
 #include <sys/stat.h>
-#include "SharedMemoryProxy.h"
 #define LOG_NDEBUG 0
 #define LOG_TAG "SurfaceOverlay-jni"
 #define SURFACE_4K_WIDTH 3840
@@ -131,7 +130,10 @@ jlong setDataSource(JNIEnv *env, jobject obj1, jstring filePath){
 void covert8to32(SkBitmap& src, SkBitmap *dst) {
      SkImageInfo k32Info = SkImageInfo::Make(src.width(),src.height(),kBGRA_8888_SkColorType,
                             src.alphaType(),SkColorSpace::MakeSRGB());
-     dst->allocPixels(k32Info);
+     if (!dst->tryAllocPixels(k32Info)) {
+         ALOGW("[OOM] tryAllocPixels failed in covert8to32 for %dx%d, skip conversion", src.width(), src.height());
+         return;
+     }
      char* dst32 = (char*)dst->getPixels();
      uint8_t* src8 = (uint8_t*)src.getPixels();
      const int w = src.width();
