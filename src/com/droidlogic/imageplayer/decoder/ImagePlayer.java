@@ -29,28 +29,28 @@ import android.graphics.drawable.Drawable;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Message;
 import android.os.Process;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.Size;
 import android.view.Surface;
-import android.view.SurfaceControl;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+
 import java.io.IOException;
 
-
 import com.droidlogic.app.SystemControlManager;
-import java.io.File;
-import java.lang.reflect.Field;
+
+import java.lang.ref.WeakReference;
 import java.lang.reflect.Method;
+import java.util.function.Consumer;
+
 import android.provider.Settings;
 
-public  class ImagePlayer {
+public class ImagePlayer {
     public static final String TAG = "ImagePlayer";
-    public static int STEP = 100;
     private static final String AXIS = "/sys/class/video/device_resolution";
-    private static final int ROTATION_DEGREE = 90;
     private static ImagePlayer mImagePlayerInstance;
 
     public static final int FIT_DEFAULT = -1;
@@ -61,7 +61,7 @@ public  class ImagePlayer {
     private static final String PROP_SHOW_IMG_INFO = "debug.imageplayer.show_img_info";
     private static final String PROP_OSD_LIMITED_SIZE = "debug.imageplayer.osd_limited_size";
     public static final String PROP_VIDEO_IMAGE_FORMAT_YUV444 = "debug.imageplayer.video_fmt_444";
-    private  int mOsdMaxImagePixels;
+    private final int mOsdMaxImagePixels;
 
     private int mShowingFit = -1;
     private int mViewMode;
@@ -92,100 +92,472 @@ public  class ImagePlayer {
     static {
         System.loadLibrary("image_jni");
     }
+
     Object lockObject = new Object();
     BmpInfo mBmpInfoHandler;
     BmpInfo mLastBmpInfo;
     public boolean bindSurface;
     private int mScreenHeight;
     private int mScreenWidth;
-    private int mSurfaceHeight;
-    private int mSurfaceWidth;
     private PrepareReadyListener mReadyListener;
     private HandlerThread mWorkThread;
-    private Handler mWorkHandler;
+    private WorkHandler mWorkHandler;
     private Handler mUiHandler = new Handler(Looper.getMainLooper());
-    private SurfaceControl.Transaction mTransaction;
     private Status mStatus = Status.IDLE;
     private String mImageFilePath;
-    private int mDegree;
-    private int mBufferWidth;
-    private int mBufferHeight;
     private SurfaceView mSurfaceView;
-    private boolean mredraw;
-    private float mSx;
-    private float mSy;
     private final int mOsdWidth = getProperties("ro.surface_flinger.max_graphics_width", 3840);
     private final int mOsdHeight = getProperties("ro.surface_flinger.max_graphics_height", 2160);
     private Context mContext;
     private int mCurrentSurfaceWidth;
     private int mCurrentSurfaceHeight;
-    private Runnable preparedDelay = new Runnable() {
-        @Override
-        public void run() {
-            boolean ready = (mReadyListener != null);
-            if (ready) {
-                mStatus = Status.PREPARED;
 
-                mReadyListener.Prepared((mBmpInfoHandler != null) ?
-                        mBmpInfoHandler.filePath : null);
-            } else {
-                mWorkHandler.postDelayed(preparedDelay, 200);
-            }
+    private static class RequestParams {
+        float scaleX;
+        float scaleY;
+        int translateX;
+        int translateY;
+        int rotateDegree;
+        boolean redraw;
+
+        public Runnable getFinishCallback() {
+            return finishCallback;
         }
-    };
-    private Runnable reshow = new Runnable() {
-         @Override
-        public void run() {
-             if (mSurfaceView == null || mSurfaceView.getSurfaceControl() == null) {
-                 mWorkHandler.postDelayed(reshow, 200);
-             } else {
-                 show(mShowingFit);
-             }
+
+        public void setFinishCallback(Runnable finishCallback) {
+            this.finishCallback = finishCallback;
         }
-    };
-    private Runnable decodeRunnable = new Runnable() {
+
+        Runnable finishCallback;
+
+        public float getScaleX() {
+            return scaleX;
+        }
+
+        public void setScaleX(float scaleX) {
+            this.scaleX = scaleX;
+        }
+
+        public float getScaleY() {
+            return scaleY;
+        }
+
+        public void setScaleY(float scaleY) {
+            this.scaleY = scaleY;
+        }
+
+        public int getTranslateX() {
+            return translateX;
+        }
+
+        public void setTranslateX(int translateX) {
+            this.translateX = translateX;
+        }
+
+        public int getTranslateY() {
+            return translateY;
+        }
+
+        public void setTranslateY(int translateY) {
+            this.translateY = translateY;
+        }
+
+        public float getRotateDegree() {
+            return rotateDegree;
+        }
+
+        public void setRotateDegree(int rotateDegree) {
+            this.rotateDegree = rotateDegree;
+        }
+
+        public boolean isRedraw() {
+            return redraw;
+        }
+
+        public void setRedraw(boolean redraw) {
+            this.redraw = redraw;
+        }
+
         @Override
-        public void run() {
-            synchronized(lockObject) {
-                if (mBmpInfoHandler == null) {
-                    if (mReadyListener != null ) {
-                        mReadyListener.playerr(mImageFilePath);
+        public String toString() {
+            return "RequestParams{" +
+                    "scaleX=" + scaleX +
+                    ", scaleY=" + scaleY +
+                    ", translateX=" + translateX +
+                    ", translateY=" + translateY +
+                    ", rotateDegree=" + rotateDegree +
+                    ", redraw=" + redraw +
+                    ", finishCallback=" + finishCallback +
+                    '}';
+        }
+    }
+
+    private final class WorkHandler extends Handler {
+        public static final int WHAT_SET_DATA_SOURCE_CHECKED = 0;
+        public static final int WHAT_SET_DATA_SOURCE = 1;
+        public static final int WHAT_DECODE = 2;
+        public static final int WHAT_SHOW_FRAME = 3;
+        public static final int WHAT_PREPARE_DELAYED = 4;
+        public static final int WHAT_SCALE = 5;
+        public static final int WHAT_ROTATE = 6;
+        public static final int WHAT_TRANSLATE = 7;
+        public static final int WHAT_ROTATE_SCALE = 8;
+        public static final int WHAT_RESTORE = 9;
+        public static final int WHAT_RELEASE = 10;
+
+        String whatToString(int what) {
+            switch (what) {
+                case WHAT_SET_DATA_SOURCE_CHECKED:
+                    return "WHAT_SET_DATA_SOURCE_CHECKED";
+                case WHAT_SET_DATA_SOURCE:
+                    return "WHAT_SET_DATA_SOURCE";
+                case WHAT_DECODE:
+                    return "WHAT_DECODE";
+                case WHAT_SHOW_FRAME:
+                    return "WHAT_SHOW_FRAME";
+                case WHAT_PREPARE_DELAYED:
+                    return "WHAT_PREPARE_DELAYED";
+                case WHAT_SCALE:
+                    return "WHAT_SCALE";
+                case WHAT_ROTATE:
+                    return "WHAT_ROTATE";
+                case WHAT_TRANSLATE:
+                    return "WHAT_TRANSLATE";
+                case WHAT_ROTATE_SCALE:
+                    return "WHAT_ROTATE_SCALE";
+                case WHAT_RESTORE:
+                    return "WHAT_RESTORE";
+               case WHAT_RELEASE:
+                    return "WHAT_RELEASE";
+            }
+
+            return "Error request!!";
+        }
+
+        public WorkHandler(Looper looper) {
+            super(looper);
+        }
+
+        @Override
+        public void handleMessage(Message msg) {
+            RequestParams requestParams = (RequestParams) msg.obj;
+            Runnable callback = requestParams.getFinishCallback();
+
+            Log.i(TAG, "handleMessage, what: " + whatToString(msg.what) + ", requestParams: " + requestParams);
+
+            switch (msg.what) {
+                case WHAT_SET_DATA_SOURCE_CHECKED:
+                    handleSetDataSourceChecked();
+                    break;
+                case WHAT_SET_DATA_SOURCE:
+                    handleSetDataSource();
+                    break;
+                case WHAT_DECODE:
+                    handleDecode();
+                    break;
+                case WHAT_PREPARE_DELAYED:
+                    handlePrepareDelayed();
+                    break;
+                case WHAT_SHOW_FRAME:
+                    handleShowFrame();
+                    break;
+                case WHAT_ROTATE_SCALE:
+                    nativeRotateScaleCrop(requestParams.rotateDegree, requestParams.scaleX,
+                            requestParams.scaleY, requestParams.redraw);
+                    if (callback != null) {
+                        callback.run();
                     }
-                    return;
+                    break;
+                case WHAT_SCALE:
+                    nativeScale(requestParams.scaleX, requestParams.scaleY,
+                            requestParams.redraw);
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    break;
+                case WHAT_ROTATE:
+                    nativeRotate(requestParams.rotateDegree, requestParams.redraw);
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    break;
+                case WHAT_TRANSLATE:
+                    nativeTranslate(requestParams.translateX, requestParams.translateY,
+                            requestParams.redraw);
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    break;
+                case WHAT_RESTORE:
+                    nativeRestore();
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    break;
+                case WHAT_RELEASE:
+                    if (mBmpInfoHandler != null) {
+                        Log.d(TAG, "releasework" + mBmpInfoHandler);
+                        mBmpInfoHandler.release();
+                        mBmpInfoHandler = null;
+                        mStatus = Status.IDLE;
+                    }
+                    nativeRelease();
+                    break;
+            }
+
+            super.handleMessage(msg);
+        }
+    }
+
+    private void handleShowFrame() {
+        if (bindSurface) {
+            Log.d(TAG, "mStatus= " + mStatus + ", mShowingFit= " + mShowingFit);
+            if (mStatus != Status.PREPARED && mStatus != Status.PLAYING) {
+                return;
+            }
+
+            if (mBmpInfoHandler == null) {
+                Log.e(TAG, "ShowFrame, mBmpInfoHandler is null.");
+                if (mReadyListener != null) {
+                    mReadyListener.playerr(mImageFilePath);
                 }
-                long time  = System.currentTimeMillis();
-                Log.d(TAG, "decodeRunnable");
-                boolean decodeOk = mBmpInfoHandler.decode();
-                boolean ready = (mReadyListener != null);
-                Log.d(TAG, "decodeOk: " + decodeOk + " ready: " + ready);
-                if (decodeOk && ready) {
-                    mStatus = Status.PREPARED;
-                    if (mBmpInfoHandler== null) {
-                        Log.d(TAG, "maybe release");
-                        return;
+                return;
+            }
+
+            boolean rendered = mBmpInfoHandler.mRendered;
+            int rotation = getJpgExifOrientationRotate(mImageFilePath);
+            int rotateScreen = Settings.System.getInt(mContext.getContentResolver(), Settings.System.USER_ROTATION, 0);
+            Log.d(TAG, "user rotate screen:" + rotateScreen);
+            if (rotateScreen == 1) {
+                Log.d(TAG, "update window size");
+                updateWindowSize(mScreenHeight, mScreenWidth);
+            }
+            int needport = getProperties("debug.image.port", 0);
+            if (needport == 1) {
+                updateWindowSize(mScreenHeight, mScreenWidth);
+            }
+
+            Log.d(TAG, "mBmpInfo: " + mBmpInfoHandler + "**" + mBmpInfoHandler.mNativeBmpPtr
+                    + "  mStatus: " + mStatus + ", rendered: " + rendered);
+            if ((mBmpInfoHandler instanceof GifBmpInfo) &&
+                    ((GifBmpInfo) mBmpInfoHandler).mFrameCount > 0) {
+                Log.d(TAG, "((GifBmpInfo)mBmpInfoHandler).mFrameCount" + ((GifBmpInfo) mBmpInfoHandler).mFrameCount);
+                long startMs = SystemClock.uptimeMillis();
+
+                if (mBmpInfoHandler.renderFrame(mShowingFit, 0)) {
+                    mStatus = Status.PLAYING;
+                    Log.d(TAG, "GifRender cost: " + (SystemClock.uptimeMillis() - startMs) + "ms");
+
+                    long decodeStartMs = SystemClock.uptimeMillis();
+                    mBmpInfoHandler.decodeNext();
+                    Log.d(TAG, "GifDecode cost: " + (SystemClock.uptimeMillis() - decodeStartMs) + "ms");
+                    int duration = ((GifBmpInfo) mBmpInfoHandler).getDuration();
+
+                    long decodeElapseTime = SystemClock.uptimeMillis() - startMs;
+                    long delayMs = duration - decodeElapseTime;
+                    if (delayMs < 0) delayMs = 0;
+
+                    Log.d(TAG, "((GifBmpInfo)mBmpInfoHandler).getDuration: " + duration + ", delayMs= " + delayMs);
+                    sendRequest(WorkHandler.WHAT_SHOW_FRAME, requestParams1 -> {
+                    }, 200);
+                    if (!rendered && mReadyListener != null) {
+                        mReadyListener.played(mBmpInfoHandler.filePath);
                     }
-                    Log.d(TAG, "mBmpInfoHandler.filePath:" + mBmpInfoHandler.filePath);
-                    mReadyListener.Prepared(mBmpInfoHandler.filePath);
-                } else if (decodeOk) {
-                    mWorkHandler.postDelayed(preparedDelay, 200);
+                }
+            } else if ((mBmpInfoHandler.mNativeBmpPtr != 0) /*&& mBmpInfoHandler.renderFrame(mShowingFit)*/) {
+                Log.d(TAG, "ShowFrame run: start  mBmpInfoHandler.mNativeBmpPtr");
+
+                boolean ret = mBmpInfoHandler.renderFrame(mShowingFit, rotation);
+                if (ret) {
+                    mStatus = Status.PLAYING;
+                    mShowingFit = -1;
+                    mUiHandler.post(() -> updateViewVisibility());
+                    if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
+                        Log.d(TAG, "ShowFrame run played start");
+                        mReadyListener.played(mBmpInfoHandler.filePath);
+
+                        Log.d(TAG, "ShowFrame run played end");
+                    }
+                    Log.d(TAG, "ShowFrame ok");
                 } else {
-                    if (mReadyListener != null ) {
+                    Log.e(TAG, "show frame fail");
+                    if (!rendered && mReadyListener != null) {
+                        Log.e(TAG, "cannot display");
                         mReadyListener.playerr(mBmpInfoHandler.filePath);
+
                     }
-                    Log.d(TAG, "cannot display");
                 }
+            }  else if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && ((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 ) {
+                Log.d(TAG, "showFrame mediaCodec yuv mode");
+                boolean ret = mBmpInfoHandler.renderFrame(mShowingFit, rotation);
+                if (ret) {
+                    mStatus = Status.PLAYING;
+                    mShowingFit = -1;
+                    mUiHandler.post(()->updateViewVisibility());
+                    if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
+                        Log.d(TAG, "ShowFrame run played start");
+                        mReadyListener.played(mBmpInfoHandler.filePath);
+
+                        Log.d(TAG, "ShowFrame run played end");
+                    }
+                    Log.d(TAG, "ShowFrame ok");
+                } else {
+                    Log.e(TAG, "show frame fail");
+                    if (!rendered && mReadyListener != null ) {
+                        Log.e(TAG, "cannot display");
+                        mReadyListener.playerr(mBmpInfoHandler.filePath);
+
+                    }
+                }
+            } else {
+                Log.d(TAG, "go here");
+            }
+        } else if (getProperties(MediaCodecImageDecoder.PROP_DIRECT_SURFACE_OUTPUT, true)) {
+            Log.d(TAG, "has direct to surfaceView, no need show");
+            mStatus = Status.PLAYING;
+            if (mReadyListener != null && mBmpInfoHandler != null) {
+                Log.d(TAG, "ShowFrame run played start");
+                mReadyListener.played(mBmpInfoHandler.filePath);
+
+                Log.d(TAG, "ShowFrame run played end");
+            }
+            Log.d(TAG, "ShowFrame ok");
+        } else {
+            Log.d(TAG,"here--3");
+            sendRequest(WorkHandler.WHAT_SHOW_FRAME, requestParams1 -> {
+            }, 200);
+        }
+    }
+
+    private void handlePrepareDelayed() {
+        boolean ready = (mReadyListener != null);
+        if (ready) {
+            mStatus = Status.PREPARED;
+
+            mReadyListener.Prepared((mBmpInfoHandler != null) ?
+                    mBmpInfoHandler.filePath : null);
+        } else {
+            sendRequest(WorkHandler.WHAT_PREPARE_DELAYED, requestParams1 -> {
+            }, 200);
+        }
+    }
+
+    private void handleDecode() {
+        if (mBmpInfoHandler == null) {
+            if (mReadyListener != null) {
+                mReadyListener.playerr(mImageFilePath);
+            }
+            return;
+        }
+        Log.d(TAG, "decodeRunnable");
+        boolean decodeOk = mBmpInfoHandler.decode();
+        boolean ready = (mReadyListener != null);
+        Log.d(TAG, "decodeOk: " + decodeOk + " ready: " + ready);
+        if (decodeOk && ready) {
+            mStatus = Status.PREPARED;
+            if (mBmpInfoHandler == null) {
+                Log.d(TAG, "maybe release");
+                return;
+            }
+            Log.d(TAG, "mBmpInfoHandler.filePath:" + mBmpInfoHandler.filePath);
+            mReadyListener.Prepared(mBmpInfoHandler.filePath);
+        } else if (decodeOk) {
+            sendRequest(WorkHandler.WHAT_PREPARE_DELAYED, requestParams1 -> {
+            }, 200);
+        } else {
+            if (mReadyListener != null) {
+                mReadyListener.playerr(mBmpInfoHandler.filePath);
+            }
+            Log.d(TAG, "cannot display");
+        }
+    }
+
+    private void handleSetDataSource() {
+        boolean ret = true;
+        synchronized (lockObject) {
+            Log.d(TAG, "setDataSourceWork enter");
+            mBmpInfoHandler = BmpInfoFactory.getBmpInfo(mImageFilePath);
+            if (mBmpInfoHandler == null) {
+                Log.e(TAG, "setDataSourceWork, mBmpInfoHandler is null");
+                if (mReadyListener != null) {
+                    mReadyListener.playerr(mImageFilePath);
+                }
+                return;
+            }
+
+            mBmpInfoHandler.setImagePlayer(ImagePlayer.this);
+            ret = mBmpInfoHandler.setDataSource(mImageFilePath);
+            Log.d(TAG, "setDataSource" + mImageFilePath + "@" +
+                    mBmpInfoHandler + "----" + ret);
+            if (mBmpInfoHandler == null) {
+                Log.d(TAG, "maybe release, do nothing,return");
+                return;
+            }
+            if (!ret && mBmpInfoHandler instanceof GifBmpInfo) {
+                if (mLastBmpInfo != null) {
+                    mLastBmpInfo.release();
+                }
+                mBmpInfoHandler = BmpInfoFactory.getStaticBmpInfo();
+                mBmpInfoHandler.setImagePlayer(ImagePlayer.this);
+                ret = mBmpInfoHandler.setDataSource(mImageFilePath);
+                mLastBmpInfo = mBmpInfoHandler;
             }
         }
-    };
+        if (ret) {
+            Log.d(TAG, "mStatus:" + mStatus);
+            int imageW = mBmpInfoHandler.getBmpWidth();
+            int imageH = mBmpInfoHandler.getBmpHeight();
+            if (mCurrentSurfaceWidth == 3840 && mCurrentSurfaceHeight == 2160
+                    && imageW <= 1920 && imageH <= 1080) {
+                Log.d(TAG, "image is small, update surface size to surfaceview size");
+                int w, h;
+                if (mSurfaceView != null) {
+                    w = mSurfaceView.getWidth();
+                    h = mSurfaceView.getHeight();
+                } else {
+                    w = 1920;
+                    h = 1080;
+                }
+                Log.d(TAG, "update window size, w:" + w + ",h:" + h);
+                updateWindowSize(w, h);
+                mCurrentSurfaceWidth = w;
+                mCurrentSurfaceHeight = h;
+            } else if (mCurrentSurfaceHeight < mScreenHeight && mCurrentSurfaceWidth < mScreenWidth
+                    && imageH >= mScreenHeight && imageW >= mScreenWidth) {
+                Log.d(TAG, "large image, update window size to screen size");
+                updateWindowSize(mScreenWidth, mScreenHeight);
+                mCurrentSurfaceWidth = mScreenWidth;
+                mCurrentSurfaceHeight = mScreenHeight;
+            }
+
+            sendRequest(WorkHandler.WHAT_DECODE, requestParams1 -> {
+            });
+        }
+        Log.d(TAG, "setDataSourceWork end");
+    }
+
+    private void handleSetDataSourceChecked() {
+        Log.d(TAG, "setDataSourceCheckedWork enter");
+        mIsShowToOsd = isDisplayToOsd(mImageFilePath);
+        if (mBitmap != null && mIsShowToOsd) {
+            Log.d(TAG, "has bitmap");
+            //Drawable drawable = new BitmapDrawable(mBitmap);
+            mUiHandler.post(() -> setDataSourceInternal(mImageFilePath, null));
+        } else {
+            mUiHandler.post(() -> setDataSourceInternal(mImageFilePath, null));
+        }
+
+        Log.d(TAG, "setDataSourceCheckedWork end");
+    }
 
     public boolean CurrentBmpAvailable() {
         if (mIsShowToOsd && mOsdImageView != null) {
             return true;
         }
 
-        if (mBmpInfoHandler != null ) {
+        if (mBmpInfoHandler != null) {
             if ((mBmpInfoHandler instanceof GifBmpInfo) &&
-                    ((GifBmpInfo)mBmpInfoHandler).mFrameCount >0 ) {
+                    ((GifBmpInfo) mBmpInfoHandler).mFrameCount > 0) {
                 return true;
             }
             if (!(mBmpInfoHandler instanceof GifBmpInfo) && mBmpInfoHandler.mNativeBmpPtr != 0) {
@@ -197,11 +569,12 @@ public  class ImagePlayer {
         }
         return false;
     }
+
     private int getJpgExifOrientationRotate(String filePath) {
-       String mime = BmpInfoFactory.getMimeType(filePath);
-       if (mime.contains("image/jpeg")) {
-           ExifInterface exif = null;
-           try {
+        String mime = BmpInfoFactory.getMimeType(filePath);
+        if (mime.contains("image/jpeg")) {
+            ExifInterface exif = null;
+            try {
                 exif = new ExifInterface(filePath);
                 int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
 
@@ -226,234 +599,11 @@ public  class ImagePlayer {
                 Log.d(TAG, "getJpgExifOrientationRotate error");
                 e.printStackTrace();
             }
-       }
+        }
         return 0;
     }
-    private Runnable setDataSourceWork = new Runnable() {
-        @Override
-        public void run() {
-            boolean ret = true;
-            synchronized (lockObject) {
-                Log.d(TAG, "setDataSourceWork enter");
-                mBmpInfoHandler = BmpInfoFactory.getBmpInfo(mImageFilePath);
-                if (mBmpInfoHandler == null) {
-                    Log.e(TAG, "setDataSourceWork, mBmpInfoHandler is null");
-                    if (mReadyListener != null ) {
-                        mReadyListener.playerr(mImageFilePath);
-                    }
-                    return;
-                }
-
-                mBmpInfoHandler.setImagePlayer(ImagePlayer.this);
-                ret = mBmpInfoHandler.setDataSource(mImageFilePath);
-                Log.d(TAG,"setDataSource"+mImageFilePath+"@"+mBmpInfoHandler+"----"+ret);
-                if (mBmpInfoHandler == null) {
-                    Log.d(TAG, "maybe release, do nothing,return");
-                    return;
-                }
-                if (!ret && mBmpInfoHandler instanceof GifBmpInfo) {
-                    if (mLastBmpInfo != null) {
-                        mLastBmpInfo.release();
-                    }
-                    mBmpInfoHandler = BmpInfoFactory.getStaticBmpInfo();
-                    mBmpInfoHandler.setImagePlayer(ImagePlayer.this);
-                    ret = mBmpInfoHandler.setDataSource(mImageFilePath);
-                    mLastBmpInfo = mBmpInfoHandler;
-                }
-            }
-            if (ret) {
-                Log.d(TAG, "mStatus:" + mStatus);
-                int imageW = mBmpInfoHandler.getBmpWidth();
-                int imageH = mBmpInfoHandler.getBmpHeight();
-                if (mCurrentSurfaceWidth == 3840 && mCurrentSurfaceHeight == 2160 && imageW <= 1920 && imageH <= 1080) {
-                    Log.d(TAG, "image is small, update surface size to surfaceview size");
-                    int w,h;
-                    if (mSurfaceView != null) {
-                        w = mSurfaceView.getWidth();
-                        h = mSurfaceView.getHeight();
-                    } else {
-                        w = 1920;
-                        h = 1080;
-                    }
-                    Log.d(TAG, "update window size, w:" + w + ",h:" + h);
-                    updateWindowSize(w, h);
-                    mCurrentSurfaceWidth = w;
-                    mCurrentSurfaceHeight = h;
-                } else if (mCurrentSurfaceHeight < mScreenHeight && mCurrentSurfaceWidth < mScreenWidth
-                           && imageH >= mScreenHeight && imageW >= mScreenWidth) {
-                    Log.d(TAG, "large image, update window size to screen size");
-                    updateWindowSize(mScreenWidth, mScreenHeight);
-                    mCurrentSurfaceWidth = mScreenWidth;
-                    mCurrentSurfaceHeight = mScreenHeight;
-
-                }
-
-                mWorkHandler.removeCallbacks(decodeRunnable);
-                mWorkHandler.post(decodeRunnable);
-            }
-            Log.d(TAG, "setDataSourceWork end");
-        }
-    };
-    private Runnable releasework = new Runnable() {
-         @Override
-        public void run() {
-           synchronized(lockObject) {
-                if (mBmpInfoHandler != null) {
-                    Log.d(TAG,"releasework"+mBmpInfoHandler);
-                    mBmpInfoHandler.release();
-                    mBmpInfoHandler = null;
-                    mStatus = Status.IDLE;
-                }
-                nativeRelease();
-           }
-        }
-    };
-    private Runnable ShowFrame = new Runnable() {
-        @Override
-        public void run() {
-            synchronized(lockObject) {
-                if (bindSurface) {
-                    Log.d(TAG,"mStatus= "+mStatus + ", mShowingFit= " + mShowingFit);
-                    if (mStatus != Status.PREPARED && mStatus != Status.PLAYING) {
-                        return;
-                    }
-
-                    if (mBmpInfoHandler == null) {
-                        Log.e(TAG, "ShowFrame, mBmpInfoHandler is null.");
-                        if (mReadyListener != null ) {
-                            mReadyListener.playerr(mImageFilePath);
-                        }
-                        return;
-                    }
-
-                    boolean rendered = mBmpInfoHandler.mRendered;
-                    int rotation = getJpgExifOrientationRotate(mImageFilePath);
-                    int rotateScreen = Settings.System.getInt(mContext.getContentResolver(), Settings.System.USER_ROTATION, 0);
-                    Log.d(TAG, "user rotate screen:" + rotateScreen);
-                    if (rotateScreen == 1) {
-                        Log.d(TAG, "update window size");
-                        updateWindowSize(mScreenHeight, mScreenWidth);
-                    }
-                    int needport =getProperties("debug.image.port", 0);
-                    if (needport == 1) {
-                        updateWindowSize(mScreenHeight, mScreenWidth);
-                    }
-
-                    Log.d(TAG, "mBmpInfo: " + mBmpInfoHandler + "**" + mBmpInfoHandler.mNativeBmpPtr
-                            + "  mStatus: " + mStatus + ", rendered: " + rendered);
-                    if ((mBmpInfoHandler instanceof GifBmpInfo) &&
-                            ((GifBmpInfo)mBmpInfoHandler).mFrameCount >0) {
-                        Log.d(TAG,"((GifBmpInfo)mBmpInfoHandler).mFrameCount"+((GifBmpInfo)mBmpInfoHandler).mFrameCount);
-                        long startMs = SystemClock.uptimeMillis();
-
-                        if (mBmpInfoHandler.renderFrame(mShowingFit,0)) {
-                            mStatus = Status.PLAYING;
-                            Log.d(TAG, "GifRender cost: " + (SystemClock.uptimeMillis() - startMs) + "ms");
-
-                            long decodeStartMs = SystemClock.uptimeMillis();
-                            mBmpInfoHandler.decodeNext();
-                            Log.d(TAG, "GifDecode cost: " + (SystemClock.uptimeMillis() - decodeStartMs) + "ms");
-                            int duration = ((GifBmpInfo)mBmpInfoHandler).getDuration();
-
-                            long decodeElapseTime = SystemClock.uptimeMillis() - startMs;
-                            long delayMs = duration - decodeElapseTime;
-                            if (delayMs < 0) delayMs = 0;
-
-                            Log.d(TAG, "((GifBmpInfo)mBmpInfoHandler).getDuration: " + duration + ", delayMs= " + delayMs);
-                            mWorkHandler.postDelayed(ShowFrame, delayMs);
-                            if (!rendered && mReadyListener != null ) {
-                                mReadyListener.played(mBmpInfoHandler.filePath);
-                            }
-                        }
-                    } else if ((mBmpInfoHandler.mNativeBmpPtr != 0) /*&& mBmpInfoHandler.renderFrame(mShowingFit)*/){
-                        Log.d(TAG, "ShowFrame run: start  mBmpInfoHandler.mNativeBmpPtr");
-
-                        boolean ret =mBmpInfoHandler.renderFrame(mShowingFit, rotation);
-                        if (ret) {
-                            mStatus = Status.PLAYING;
-                            mShowingFit = -1;
-                            mUiHandler.post(()->updateViewVisibility());
-                                if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
-                                    Log.d(TAG, "ShowFrame run played start");
-                                    mReadyListener.played(mBmpInfoHandler.filePath);
-
-                                    Log.d(TAG, "ShowFrame run played end");
-                                }
-                            Log.d(TAG, "ShowFrame ok");
-                        } else {
-                             Log.e(TAG, "show frame fail");
-                             if (!rendered && mReadyListener != null ) {
-                                Log.e(TAG, "cannot display");
-                                mReadyListener.playerr(mBmpInfoHandler.filePath);
-
-                            }
-                        }
-                    } else if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && ((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 ) {
-                        Log.d(TAG, "showFrame mediaCodec yuv mode");
-                        boolean ret = mBmpInfoHandler.renderFrame(mShowingFit, rotation);
-                        if (ret) {
-                            mStatus = Status.PLAYING;
-                            mShowingFit = -1;
-                            mUiHandler.post(()->updateViewVisibility());
-                                if (!rendered && mReadyListener != null && mBmpInfoHandler != null) {
-                                    Log.d(TAG, "ShowFrame run played start");
-                                    mReadyListener.played(mBmpInfoHandler.filePath);
-
-                                    Log.d(TAG, "ShowFrame run played end");
-                                }
-                            Log.d(TAG, "ShowFrame ok");
-                        } else {
-                             Log.e(TAG, "show frame fail");
-                             if (!rendered && mReadyListener != null ) {
-                                Log.e(TAG, "cannot display");
-                                mReadyListener.playerr(mBmpInfoHandler.filePath);
-
-                            }
-                        }
-                    } else {
-                        Log.d(TAG, "go here");
-                    }
-               } else if (getProperties(MediaCodecImageDecoder.PROP_DIRECT_SURFACE_OUTPUT, true)) {
-                   Log.d(TAG, "has direct to surfaceView, no need show");
-                    mStatus = Status.PLAYING;
-                    if (mReadyListener != null && mBmpInfoHandler != null) {
-                        Log.d(TAG, "ShowFrame run played start");
-                        mReadyListener.played(mBmpInfoHandler.filePath);
-
-                        Log.d(TAG, "ShowFrame run played end");
-                   }
-                   Log.d(TAG, "ShowFrame ok");
-               } else {
-                    Log.d(TAG,"here--3");
-                    mWorkHandler.postDelayed(ShowFrame, 200);
-                }
-            }
-        }
-    };
-
-     private Runnable setDataSourceCheckedWork = new Runnable() {
-        @Override
-        public void run() {
-            boolean ret = true;
-            synchronized (lockObject) {
-                Log.d(TAG, "setDataSourceCheckedWork enter");
-                mIsShowToOsd = isDisplayToOsd(mImageFilePath);
-                if (mBitmap != null && mIsShowToOsd) {
-                    Log.d(TAG, "has bitmap");
-                    //Drawable drawable = new BitmapDrawable(mBitmap);
-                    mUiHandler.post(()->setDataSourceInternal(mImageFilePath, null));
-                } else {
-                    mUiHandler.post(()->setDataSourceInternal(mImageFilePath, null));
-                }
-
-
-                Log.d(TAG, "setDataSourceCheckedWork end");
-           }
-       }
-    };
 
     private ImagePlayer() {
-        //mTransaction = new SurfaceControl.Transaction();
         mViewMode = getProperties(PROP_VIEW_MODE, VIEW_MODE_VC_UHD);
         mShowImageInfo = getProperties(PROP_SHOW_IMG_INFO, false);
         mVideoImageUsingYuv444 = getProperties(PROP_VIDEO_IMAGE_FORMAT_YUV444, false);
@@ -474,26 +624,22 @@ public  class ImagePlayer {
         }
         return mImagePlayerInstance;
     }
-    public native static void  nativeReset();
-    public native static void  nativeRestore();
-    public native static void  nativeRelease();
-    public native static int nativeScale(float sx, float sy, boolean redraw);
 
-    public native static int nativeShow(long bmphandler, int fit, int ori, boolean isMovie);
+    private void appendDebugInfo(String infoSegment, boolean post) {
+        if (mShowImageInfo) {
+            if (post) {
+                mDebugImageInfo = mDebugImageInfo.concat(infoSegment);
+            } else { // pre-concat
+                mDebugImageInfo = infoSegment.concat(mDebugImageInfo);
+            }
+        }
+    }
 
-    public native static int nativeRotate(int ori, boolean redraw);
+    public void setPrepareListener(PrepareReadyListener listener) {
+        this.mReadyListener = listener;
+        Log.d(TAG, "setPrepared, mReadyListener = " + listener);
 
-    public native static int nativeTranslate(float x, float y, boolean redraw);
-
-    public native static int nativeRotateScaleCrop(int ori, float sx, float sy, boolean redraw);
-
-    public native static int updateWindowSize(int width, int height);
-
-
-    public native static int[] nativeGetTranslateLimits();
-
-
-    public native static int[] nativeGetCurrentTranslate();
+    }
 
     public int[] getTranslateLimits() {
         try {
@@ -517,25 +663,11 @@ public  class ImagePlayer {
         }
     }
 
-    private void appendDebugInfo(String infoSegment, boolean post) {
-        if (mShowImageInfo) {
-            if (post) {
-                mDebugImageInfo = mDebugImageInfo.concat(infoSegment);
-            } else { // pre-concat
-                mDebugImageInfo = infoSegment.concat(mDebugImageInfo);
-            }
-        }
-    }
-
-    public void setPrepareListener(PrepareReadyListener listener) {
-        this.mReadyListener = listener;
-        Log.d(TAG, "setPrepared, mReadyListener = " + listener);
-
-    }
     public PrepareReadyListener getPrepareListener() {
         return this.mReadyListener;
     }
-    public  boolean setDataSource(String filePath) {
+
+    public boolean setDataSource(String filePath) {
         mImageFilePath = filePath;
 
         if (mSurfaceView == null || mOsdImageView == null) {
@@ -559,16 +691,8 @@ public  class ImagePlayer {
         if (netImage) {
             loadImageFromInternet(path);
         } else {
-
-            mWorkHandler.removeCallbacks(rotateWork);
-            mWorkHandler.removeCallbacks(rotateCropWork);
-            mWorkHandler.removeCallbacks(ShowFrame);
-            mWorkHandler.removeCallbacks(decodeRunnable);
-            mWorkHandler.removeCallbacks(setDataSourceWork);
-            mWorkHandler.removeCallbacks(setDataSourceCheckedWork);
-            mWorkHandler.post(setDataSourceCheckedWork);
-            //mIsShowToOsd = isDisplayToOsd(path);
-            //setDataSourceInternal(path, null);
+            sendRequest(WorkHandler.WHAT_SET_DATA_SOURCE_CHECKED, requestParams -> {
+            });
         }
     }
 
@@ -578,7 +702,7 @@ public  class ImagePlayer {
             if (phase == NetImageLoader.LoadPhase.SUCCESS) {
                 if (info.isAnimated) {
                     mIsShowToOsd = true;
-                } else if (drawable instanceof BitmapDrawable){
+                } else if (drawable instanceof BitmapDrawable) {
                     Bitmap bitmap = ((BitmapDrawable) drawable).getBitmap();
                     if (bitmap != null) {
                         //TODO: isDisplayToOsd(bitmap); considering show large image to video
@@ -654,12 +778,8 @@ public  class ImagePlayer {
                 }
             }
         } else {
-            mWorkHandler.removeCallbacks(rotateWork);
-            mWorkHandler.removeCallbacks(rotateCropWork);
-            mWorkHandler.removeCallbacks(ShowFrame);
-            mWorkHandler.removeCallbacks(decodeRunnable);
-            mWorkHandler.removeCallbacks(setDataSourceWork);
-            mWorkHandler.post(setDataSourceWork);
+            sendRequest(WorkHandler.WHAT_SET_DATA_SOURCE, requestParams -> {
+            });
         }
     }
 
@@ -673,6 +793,7 @@ public  class ImagePlayer {
 
     /**
      * set display target mode, OSD only, auto, video only
+     *
      * @param viewMode :VIEW_MODE_FAST_OSD, VIEW_MODE_AUTO_HD, VIEW_MODE_VC_UHD
      */
     public void setViewMode(int viewMode) {
@@ -702,13 +823,13 @@ public  class ImagePlayer {
             options.inJustDecodeBounds = true;
             mBitmap = BitmapFactory.decodeFile(filePath);
             if (mBitmap == null) {
-                appendDebugInfo("Bad Image" + "\n",true);
+                appendDebugInfo("Bad Image" + "\n", true);
                 Log.e(TAG, "Decode image: " + filePath + " failed");
-                 return false;
+                return false;
             }
 
             return isDisplayToOsd(mBitmap);
-       }
+        }
     }
 
     private boolean isDisplayToOsd(Bitmap bitmap) {
@@ -732,8 +853,8 @@ public  class ImagePlayer {
                     viewMode = "Unknown";
                     break;
             }
-            appendDebugInfo("ViewMode: " + viewMode + "\n",true);
-            appendDebugInfo("Image size: " + bitmap.getWidth() + "x" + bitmap.getHeight() + "\n",true);
+            appendDebugInfo("ViewMode: " + viewMode + "\n", true);
+            appendDebugInfo("Image size: " + bitmap.getWidth() + "x" + bitmap.getHeight() + "\n", true);
             appendDebugInfo("OSD size: " + mSurfaceView.getWidth() + " x " + mSurfaceView.getHeight() + "\n", true);
             appendDebugInfo("OSD limited size: " + osdLimitedWidth + " x " + osdLimitedHeight + "\n", true);
             appendDebugInfo("Video size: " + mScreenWidth + " x " + mScreenHeight, true);
@@ -795,12 +916,12 @@ public  class ImagePlayer {
         }
 
         if (mBmpInfoHandler != null ) {
-                int imageW = mBmpInfoHandler.getBmpWidth();
-                int imageH = mBmpInfoHandler.getBmpHeight();
-                if (surfaceWidth == 3840 && surfaceHeight ==2160 && imageW <= 1920 && imageH <= 1080 ) {
-                    surfaceWidth = mSurfaceView.getWidth();
-                    surfaceHeight = mSurfaceView.getHeight();
-                }
+            int imageW = mBmpInfoHandler.getBmpWidth();
+            int imageH = mBmpInfoHandler.getBmpHeight();
+            if (surfaceWidth == 3840 && surfaceHeight ==2160 && imageW <= 1920 && imageH <= 1080 ) {
+                surfaceWidth = mSurfaceView.getWidth();
+                surfaceHeight = mSurfaceView.getHeight();
+            }
         }
 
         final int fSurfaceWidth = surfaceWidth;
@@ -815,41 +936,6 @@ public  class ImagePlayer {
         });
 
     }
-    private Point getInitialFrameSize() {
-        int srcW = getBmpWidth();
-        int srcH = getBmpHeight();
-        Log.d(TAG,"getInitalFrameSize"+srcW+"x"+srcH+" - "+mDegree);
-        if ((mDegree / ROTATION_DEGREE) % 2 != 0) {
-            srcW = getBmpHeight();
-            srcH = getBmpWidth();
-            if (srcW > mOsdWidth || srcH > mOsdHeight) {
-                float scaleDown = 1.0f * mOsdWidth / srcW < 1.0f * mOsdHeight / srcH ?
-                        1.0f * mOsdWidth / srcW : 1.0f * mOsdHeight / srcH;
-                srcW = (int) Math.ceil(scaleDown * srcW);
-                srcH = (int) Math.ceil(scaleDown * srcH);
-            }
-        }
-       if (srcW > BmpInfoFactory.BMP_SMALL_W || srcH > BmpInfoFactory.BMP_SMALL_H ||isNeedFullScreen()) {
-            float scaleUp = 1.0f * mOsdWidth /srcW < 1.0f * mOsdHeight /srcH?
-                     1.0f * mOsdWidth /srcW : 1.0f * mOsdHeight /srcH;
-            srcH = (int) Math.ceil(scaleUp*srcH);
-            srcW = (int) Math.ceil(scaleUp*srcW);
-        }else {
-            srcW = srcW > mOsdWidth ? mOsdWidth : srcW;
-            srcH = srcH > mOsdHeight ? mOsdHeight : srcH;
-        }
-        int frameWidth = ((srcW + 1) & ~1);
-        int frameHeight = ((srcH + 1) & ~1);
-        return new Point(frameWidth,frameHeight);
-    }
-    private boolean isNeedFullScreen() {
-        int srcW = getBmpWidth();
-        int srcH = getBmpHeight();
-        if (srcW > BmpInfoFactory.BMP_SMALL_W || srcH > BmpInfoFactory.BMP_SMALL_H) {
-             return true;
-         }
-         return false;
-    }
 
     public boolean show() {
         return show(FIT_DEFAULT);
@@ -858,13 +944,13 @@ public  class ImagePlayer {
 
     /**
      * @param fit Using {@link Matrix.ScaleToFit#ordinal()}.
-     *           {@link ImagePlayer#FIT_DEFAULT} for default action.
+     *            {@link ImagePlayer#FIT_DEFAULT} for default action.
      *            {@link ImagePlayer#FIT_ORIGINAL} will show as origin picture base on left-top.
      *            Otherwise will be treat as FitCenter.
      * @return
      */
     public boolean show(int fit) {
-        Log.d(TAG,"show "+mStatus+" "+mSurfaceView);
+        Log.d(TAG, "show" + mStatus + " " + mSurfaceView);
         if (mStatus != Status.PREPARED && mStatus != Status.PLAYING) {
             return false;
         }
@@ -880,38 +966,31 @@ public  class ImagePlayer {
 
             Log.d(TAG, "mOsdImageView: " + mOsdImageView + ", mOsdImageView.isReady: " + mOsdImageView.isReady());
 
-            RetryUtil.retryIf(TAG + "_show", mUiHandler, ()->{
+            RetryUtil.retryIf(TAG + "_show", mUiHandler, () -> {
                 mOsdImageView.show();
                 mStatus = Status.PLAYING;
                 updateViewVisibility();
                 if (mReadyListener != null) {
                     mReadyListener.played(mImageFilePath);
                 }
-            }, ()->(mOsdImageView == null || !mOsdImageView.isReady()));
+            }, () -> (mOsdImageView == null || !mOsdImageView.isReady()));
         } else {
-            if (mSurfaceView == null) {
-                Log.d(TAG, "mSurfaceView invalid, retry after 200ms");
-                mWorkHandler.postDelayed(reshow, 200);
-                return false;
-            }
-            if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && (((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 || !((MediaCodecBmpInfo)mBmpInfoHandler).isUseMediaCodec())) {
-                Log.d(TAG, "jpeg----bindsurface");
-                if (!bindSurface) {
-                   bindSurface(mSurfaceView.getHolder());
+            RetryUtil.retryIf(TAG + "_show", mUiHandler, () -> {
+                if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && (((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 || !((MediaCodecBmpInfo)mBmpInfoHandler).isUseMediaCodec())) {
+                    Log.d(TAG, "jpeg----bindsurface");
+                    if (!bindSurface) {
+                        bindSurface(mSurfaceView.getHolder());
+                    }
                 }
-            }
-            if (!(mBmpInfoHandler instanceof MediaCodecBmpInfo)) {
-                Log.d(TAG, "not jpeg---bindsurface");
-                if (!bindSurface) {
-                   bindSurface(mSurfaceView.getHolder());
+                if (!(mBmpInfoHandler instanceof MediaCodecBmpInfo)) {
+                    Log.d(TAG, "not jpeg---bindsurface");
+                    if (!bindSurface) {
+                        bindSurface(mSurfaceView.getHolder());
+                    }
                 }
-            }
-
-            mWorkHandler.post(ShowFrame);
-            Point p = getInitialFrameSize();
-            mSurfaceWidth = p.x;
-            mSurfaceHeight = p.y;
-            //setPaintSize(1,1);
+                sendRequest(WorkHandler.WHAT_SHOW_FRAME, requestParams -> {
+                });
+            }, () -> (mSurfaceView == null || mSurfaceView.getSurfaceControl() == null));
         }
 
         return true;
@@ -945,8 +1024,8 @@ public  class ImagePlayer {
             targetWidth = width;
             targetHeight = height;
         } else {
-            targetWidth = (int) ((float)width / viewWidth * screenWidth);
-            targetHeight = (int) ((float)height / viewHeight * screenHeight);
+            targetWidth = (int) ((float) width / viewWidth * screenWidth);
+            targetHeight = (int) ((float) height / viewHeight * screenHeight);
         }
 
         return new Point(targetWidth, targetHeight);
@@ -966,7 +1045,7 @@ public  class ImagePlayer {
                         mEmbeddedView.relayout(width, height);
                     } else {
                         final Point point = viewSizeToAxisSize(width, height);
-                        mWorkHandler.post(()-> updateWindowSize(point.x, point.y));
+                        mWorkHandler.post(() -> updateWindowSize(point.x, point.y));
                     }
 
                     if (mStatus == Status.PLAYING && mImageFilePath != null) {
@@ -981,144 +1060,146 @@ public  class ImagePlayer {
     }
 
     public void setDisplay(SurfaceView surfaceview) {
-        Log.d(TAG,"setDisplay");
+        Log.d(TAG, "setDisplay");
         if (mEmbeddedView != null) {
             mEmbeddedView.release();
         }
+
         mEmbeddedView = new EmbeddedView(surfaceview.getContext());
-        mEmbeddedView.mountTo(surfaceview, ()->{
+        mEmbeddedView.mountTo(surfaceview, () -> {
             mOsdImageView = mEmbeddedView.getOsdView();
             mEmbeddedView.showInfoWindow(mShowImageInfo);
             mSurfaceView = mEmbeddedView.getSurfaceView();
             Log.d(TAG, "mSurfaceView and mOsdImageView is ready");
             surfaceview.setFocusable(false);
-            //bindSurface(mSurfaceView.getHolder());
+            bindSurface(mSurfaceView.getHolder());
         }, surfaceview.getWidth(), surfaceview.getHeight());
 
     }
+
     public SurfaceView getSurfaceView() {
         return mSurfaceView;
     }
-    private void setPaintSize(float sx,float sy) {
-        int frameWidth = (int)(mSurfaceWidth*sx);
-        int frameHeight = (int)(mSurfaceHeight*sy);
-        int top = (mOsdHeight - frameHeight)/2;
-        int left = (mOsdWidth - frameWidth)/2;
-        Log.d(TAG,"setPaintSize: "+left+"-"+top+"-"+(left+frameWidth)+"-"+(top+frameHeight)+" mSurfaceView"+mSurfaceView);
-//        SurfaceControl sc = mSurfaceView.getSurfaceControl();
-//        mTransaction.setVisibility(sc, true)
-//                        .setGeometry(sc, null, new Rect(left, top, left+frameWidth, top+frameHeight), Surface.ROTATION_0)
-//                        .setBufferSize(sc,frameWidth,frameHeight)
-//                        .apply();
-    }
-    private Runnable rotateWork = new Runnable() {
-         @Override
-        public void run() {
-           synchronized(lockObject) {
-                nativeRotate(mDegree,mredraw);
-           }
-        }
-    };
 
     public int setRotate(int degrees) {
+        return setRotate(degrees, null);
+    }
+
+    public int setRotate(int degrees, Runnable finishCallback) {
         if (mIsShowToOsd) {
             mOsdImageView.rotate(degrees).commit();
         } else {
-            mWorkHandler.removeCallbacks(rotateWork);
-            boolean redraw = true;
-            int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
-            mDegree = degrees + exifRotation;
-            mredraw = redraw;
-            mWorkHandler.post(rotateWork);
-            Point p = getInitialFrameSize();
-            mSurfaceWidth = p.x;
-            mSurfaceHeight = p.y;
-            setPaintSize(1,1);
+            sendRequest(WorkHandler.WHAT_ROTATE, requestParams -> {
+                requestParams.setFinishCallback(finishCallback);
+                int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
+                requestParams.setRotateDegree(degrees + exifRotation);
+                requestParams.setRedraw(true);
+            });
         }
 
         return 0;
     }
-    private Runnable scaleWork = new Runnable() {
-            @Override
-           public void run() {
-              synchronized(lockObject) {
-                   nativeScale(mSx, mSy, mredraw);
-              }
-           }
-       };
+
+    private void sendRequest(int what, Consumer<RequestParams> consumer) {
+        sendRequest(what, consumer, 0);
+    }
+
+    private void sendRequest(int what, Consumer<RequestParams> consumer, long delayMs) {
+        RequestParams requestParams = new RequestParams();
+        if (consumer != null) {
+            consumer.accept(requestParams);
+        }
+
+        Message message = mWorkHandler.obtainMessage(what, requestParams);
+        if (delayMs > 0) {
+            mWorkHandler.sendMessageDelayed(message, delayMs);
+        } else {
+            message.sendToTarget();
+        }
+    }
 
     public int setScale(float sx, float sy) {
+        return setScale(sx, sy, null);
+    }
+
+    public int setScale(float sx, float sy, Runnable finishCallback) {
         if (mIsShowToOsd) {
             mOsdImageView.scale(sx, sy).commit();
         } else {
-            mWorkHandler.removeCallbacks(rotateWork);
-            mredraw = true;
-            mSx = sx;
-            mSy = sy;
-            mWorkHandler.post(scaleWork);
-
+            sendRequest(WorkHandler.WHAT_SCALE, requestParams -> {
+                requestParams.setScaleX(sx);
+                requestParams.setScaleY(sy);
+                requestParams.setFinishCallback(finishCallback);
+                requestParams.setRedraw(true);
+            });
         }
-        //setPaintSize(sx,sy);
         return 0;
     }
 
-    public int setTranslate(int xpos,int ypos, float scale) {
+    public int setTranslate(int xpos, int ypos) {
+        return setTranslate(xpos, ypos, null);
+    }
+
+    public int setTranslate(int xpos, int ypos, Runnable finishCallback) {
         if (mIsShowToOsd) {
             mOsdImageView.translate(xpos, ypos).commit();
         } else {
+            sendRequest(WorkHandler.WHAT_TRANSLATE, requestParams -> {
+                int[] limits = getTranslateLimits();
+                int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
+                int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
+                int clampedX = Math.max(-maxX, Math.min(xpos, maxX));
+                int clampedY = Math.max(-maxY, Math.min(ypos, maxY));
+                Log.d(TAG, "setTranslate: in=(" + xpos + "," + ypos + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ")");
 
-            int[] limits = getTranslateLimits();
-            int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
-            int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
-            int clampedX = Math.max(-maxX, Math.min(xpos, maxX));
-            int clampedY = Math.max(-maxY, Math.min(ypos, maxY));
-            Log.d(TAG, "setTranslate: in=(" + xpos + "," + ypos + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ") scale=" + scale);
-            boolean redraw = true;
-            synchronized(lockObject) {
-                mWorkHandler.post(() -> nativeTranslate(clampedX, clampedY, redraw));
-            }
+                requestParams.setTranslateX(clampedX);
+                requestParams.setTranslateY(clampedY);
+                requestParams.setFinishCallback(finishCallback);
+                requestParams.setRedraw(true);
+            });
         }
-        //setPaintSize(sx,sy);
         return 0;
     }
 
     public void restore() {
+        restore(null);
+    }
+
+    public void restore(Runnable finishCallback) {
         if (mIsShowToOsd) {
             mOsdImageView.resetTransform().commit();
         } else {
-            mWorkHandler.post(()->nativeRestore());
+            sendRequest(WorkHandler.WHAT_RESTORE, requestParams ->
+                    requestParams.setFinishCallback(finishCallback));
         }
     }
 
-    private Runnable rotateCropWork = new Runnable() {
-         @Override
-        public void run() {
-           synchronized(lockObject) {
-               mWorkHandler.post(()->nativeRotateScaleCrop(mDegree, mSx, mSy, mredraw));
-           }
-        }
-    };
-
-    /**Instead of setRotate(int degrees)*/
+    /**
+     * Instead of setRotate(int degrees)
+     */
     @Deprecated
     public int setRotateScale(int degrees, float sx, float sy) {
+        return setRotateScale(degrees, sx, sy, null);
+    }
+
+    /**
+     * Instead of setRotate(int degrees)
+     */
+    @Deprecated
+    public int setRotateScale(int degrees, float sx, float sy, Runnable finishCallback) {
         if (mIsShowToOsd) {
             mOsdImageView.rotate(degrees)
                     .scale(sx, sy)
                     .commit();
         } else {
-            mWorkHandler.removeCallbacks(rotateCropWork);
-            boolean redraw = true;
-            int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
-            mDegree = degrees + exifRotation;
-            mSx = sx;
-            mSy = sy;
-            mredraw = redraw;
-            mWorkHandler.post(rotateCropWork);
-            Point p = getInitialFrameSize();
-            mSurfaceWidth = p.x;
-            mSurfaceHeight = p.y;
-            setPaintSize(sx,sy);
+            sendRequest(WorkHandler.WHAT_ROTATE_SCALE, requestParams -> {
+                requestParams.setScaleX(sx);
+                requestParams.setScaleY(sy);
+                requestParams.setFinishCallback(finishCallback);
+                int exifRotation = getJpgExifOrientationRotate(mImageFilePath);
+                requestParams.setRotateDegree(degrees + exifRotation);
+                requestParams.setRedraw(true);
+            });
         }
         return 0;
     }
@@ -1128,36 +1209,36 @@ public  class ImagePlayer {
     }
 
     public void unbindSurface() {
-        synchronized(lockObject) {
-            bindSurface = false;
-            nativeUnbindSurface();
-        }
-        //mSurfaceView = null;
+        bindSurface = false;
+        mWorkHandler.post(() -> nativeUnbindSurface());
     }
+
     private boolean checkVideoAxis() {
         SystemControlManager mSystemControlManager = SystemControlManager.getInstance();
         String deviceoutput = mSystemControlManager.readSysFs(AXIS);
         if (deviceoutput != null && !deviceoutput.isEmpty()) {
-            Log.d(TAG,"checkVideoAxis"+deviceoutput);
+            Log.d(TAG, "checkVideoAxis" + deviceoutput);
             String[] axisStr = deviceoutput.split("x");
-            if (axisStr.length < 2)return false;
+            if (axisStr.length < 2) return false;
             try {
                 mScreenWidth = Integer.parseInt(axisStr[0]);
                 mScreenHeight = Integer.parseInt(axisStr[1]);
                 return true;
-            } catch(Exception ex){
+            } catch (Exception ex) {
                 return false;
             }
         }
         return false;
+
     }
+
     public void initPlayer(Context context) {
         if (mWorkThread != null && mWorkThread.isAlive()) {
             mWorkThread.quit();
         }
-        mWorkThread = new HandlerThread("worker",Process.THREAD_PRIORITY_VIDEO);
+        mWorkThread = new HandlerThread("worker", Process.THREAD_PRIORITY_VIDEO);
         mWorkThread.start();
-        mWorkHandler = new Handler(mWorkThread.getLooper());
+        mWorkHandler = new WorkHandler(mWorkThread.getLooper());
         mNetImageLoader = new NetImageLoader();
 
         if (mOsdImageView == null) {
@@ -1166,56 +1247,36 @@ public  class ImagePlayer {
 
         if (!checkVideoAxis()) {
             initParam();
-        }else {
+        } else {
             initVideoParam();
         }
         mContext = context;
-        mCurrentSurfaceWidth = mSurfaceWidth;
-        mCurrentSurfaceHeight = mSurfaceHeight;
-        Log.d(TAG, "mCurrentSurfaceWidth:" + mCurrentSurfaceWidth + ",mCurrentSurfaceHeight:" + mCurrentSurfaceHeight);
     }
-
-    private native void bindSurface(Surface surface, int surfaceWidth, int surfaceHeight, boolean usingYuv444);
-
-    private native void nativeUnbindSurface();
-
-    private native int initParam();
-
-    private native int initVideoParam();
 
     public void stop() {
         if (mStatus == Status.PLAYING) {
-            mWorkHandler.removeCallbacks(rotateWork);
-            mWorkHandler.removeCallbacks(rotateCropWork);
-            mWorkHandler.removeCallbacks(decodeRunnable);
-            Log.d(TAG,"stop");
+            mWorkHandler.removeMessages(WorkHandler.WHAT_ROTATE);
+            mWorkHandler.removeMessages(WorkHandler.WHAT_ROTATE_SCALE);
+            mWorkHandler.removeMessages(WorkHandler.WHAT_DECODE);
+            mWorkHandler.removeMessages(WorkHandler.WHAT_SHOW_FRAME);
+            Log.d(TAG, "stop");
             mNetImageLoader.end();
-            mWorkHandler.removeCallbacks(ShowFrame);
-         }
-         if (bindSurface) {
-            mWorkHandler.post(this::unbindSurface);
-         }
-         mWorkHandler.getLooper().quitSafely();
-         mStatus = Status.STOPPED;
-         mOsdImageView = null;
-         mBitmap = null;
+        }
+        if (bindSurface) {
+            unbindSurface();
+        }
+        mWorkThread.quitSafely();
+        mStatus = Status.STOPPED;
+        mOsdImageView = null;
+        mBitmap = null;
     }
 
     public void release() {
-        Log.d(TAG,"release");
-        mWorkHandler.removeCallbacks(ShowFrame);
-        mWorkHandler.removeCallbacks(decodeRunnable);
-        mWorkHandler.removeCallbacks(setDataSourceWork);
-        mWorkHandler.removeCallbacks(rotateWork);
-        mWorkHandler.removeCallbacks(rotateCropWork);
+        Log.d(TAG, "release");
         mStatus = Status.IDLE;
-        mSurfaceHeight = 0;
-        mSurfaceWidth = 0;
-        mDegree = 0;
 
         Log.d(TAG, "release bmp info handler end");
-        mWorkHandler.post(releasework);
-
+        sendRequest(WorkHandler.WHAT_RELEASE, null);
     }
 
     public int getMxW() {
@@ -1244,9 +1305,13 @@ public  class ImagePlayer {
 
     public interface PrepareReadyListener {
         void netImageLoading(String curUri);
+
         void netImageLoaded(String curUri);
+
         void Prepared(String curUri);
+
         void played(String curUri);
+
         void playerr(String curUri);
     }
 
@@ -1291,4 +1356,35 @@ public  class ImagePlayer {
             return defVal;
         }
     }
+
+
+    public native static void nativeReset();
+
+    public native static void nativeRestore();
+
+    public native static void nativeRelease();
+
+    public native static int nativeScale(float sx, float sy, boolean redraw);
+
+    public native static int nativeShow(long bmphandler, int fit, int ori, boolean isMovie);
+
+    public native static int nativeRotate(int ori, boolean redraw);
+
+    public native static int nativeTranslate(float x, float y, boolean redraw);
+
+    public native static int nativeRotateScaleCrop(int ori, float sx, float sy, boolean redraw);
+
+    public native static int updateWindowSize(int width, int height);
+
+    private native void bindSurface(Surface surface, int surfaceWidth, int surfaceHeight, boolean usingYuv444);
+
+    private native void nativeUnbindSurface();
+
+    private native int initParam();
+
+    private native int initVideoParam();
+
+    public native static int[] nativeGetTranslateLimits();
+
+    public native static int[] nativeGetCurrentTranslate();
 }
