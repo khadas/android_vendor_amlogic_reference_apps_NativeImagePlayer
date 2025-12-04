@@ -25,7 +25,7 @@
 
 class YuvEffect : public android::RefBase {
 public:
-    YuvEffect();
+    YuvEffect(android::sp<YUVTransformer> transformer);
 
     struct YuvImageData {
         uint8_t* yData;
@@ -93,7 +93,7 @@ private:
 
     int renderDirectFromStored(const YuvImageData* data);
 
-    YUVTransformer mTransformer;
+    android::sp<YUVTransformer> mTransformer;
     bool mSoftTransformMode = false;
 
     struct WindowBufInfo {

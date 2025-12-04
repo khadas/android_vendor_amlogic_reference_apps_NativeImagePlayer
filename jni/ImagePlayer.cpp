@@ -51,7 +51,7 @@ using namespace android;
 #define CLAMP(x, min, max) ((x) < (min) ? (min) : ((x) > (max) ? (max) : (x)))
 
 sp<ANativeWindow> mNativeWindow = nullptr;
-YUVTransformer mYUVTransformer;
+sp<YUVTransformer> mYUVTransformer;
 sp<ImageEffector> mEffector;
 JNIEnv *jnienv;
 int fenceFd = -1;
@@ -67,6 +67,8 @@ static bool isShown;
 static jfieldID mImagePlayer_ScreenWidth;
 static jfieldID mImagePlayer_ScreenHeight;
 static jfieldID mImagePlayer_VideoScale;
+
+uint32_t mUvmUsage;
 
 #define DUM_DIR_BASE "/sdcard/DCIM/ImageDump/"
 
@@ -152,6 +154,20 @@ static inline int rotationToHalTransform(int rotationDegrees) {
     }
     return transform;
 }
+
+enum uvm_usage {
+    UVM_USAGE_VIDEO_PLAY = 0x01,
+    UVM_USAGE_IMAGE_PLAY = 0x02,
+    UVM_FLAG_RANGE_FULL = 0x10,
+    UVM_FLAG_RANGE_LIMITED = 0x20,
+    UVM_FLAG_COLOR_SPACE_BT610 = 0x40,
+    UVM_FLAG_COLOR_SPACE_BT709 = 0x80,
+    UVM_FLAG_COLOR_SPACE_BT2020 = 0x100,
+    UVM_FLAG_COLOR_SPACE_8_BIT = 0x200,
+    UVM_FLAG_COLOR_SPACE_10_BIT = 0x400,
+    UVM_FLAG_COLOR_SPACE_12_BIT = 0x800,
+    UVM_USAGE_INVALID
+};
 
 static auto image_am_gralloc_get_omx_osd_producer_usage = []() -> uint64_t {
     enum BufferUsage {
@@ -311,8 +327,21 @@ bindSurface(JNIEnv *env, jobject imageobj, jobject jsurface, jint surfaceWidth, 
         native_window_set_buffer_count(mNativeWindow.get(), 4);
         isShown = true;
 
+        bool useFullRange = Debug::useFullRange;
+        ALOGD("useFullRange = %d", useFullRange);
+        uint32_t uvmUsage = UVM_USAGE_IMAGE_PLAY | UVM_FLAG_COLOR_SPACE_8_BIT
+                            | UVM_FLAG_COLOR_SPACE_BT709;
+        uvmUsage |= useFullRange ? UVM_FLAG_RANGE_FULL : UVM_FLAG_RANGE_LIMITED;
+        mUvmUsage = uvmUsage;
+
+        uint32_t transformerUsage =
+                YUVTransformer::YUV_COLOR_SPACE_8_BIT | YUVTransformer::YUV_COLOR_SPACE_BT709;
+        transformerUsage |= useFullRange ? YUVTransformer::YUV_RANGE_FULL
+                                         : YUVTransformer::YUV_RANGE_LIMITED;
+        mYUVTransformer = new YUVTransformer(transformerUsage);
+
         // Initialize YuvEffect and bind window size
-        sYuvEffect = new YuvEffect();
+        sYuvEffect = new YuvEffect(mYUVTransformer);
         sYuvEffect->setWindow(mNativeWindow, mOsdWidth, mOsdHeight, mFrameWidth, mFrameHeight);
 
     }
@@ -424,8 +453,9 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
     ALOGI("%s:aligned height:%d", __FUNCTION__, align_height);
 
     //end
-    setUvmUsage(buf, 1);
-    ALOGE("renderBuf %d %d  %d %d %d", buf->format, buf->stride, buf->width, buf->height, fenceFd);
+    setUvmUsage(buf, mUvmUsage);
+    ALOGE("renderBuf %d %d  %d %d %d", buf->format, buf->stride, buf->width,
+            buf->height, fenceFd);
     Rect bounds(frame_width, frame_height);
     uint8_t *img = NULL;
     uint64_t usage = image_am_gralloc_get_omx_osd_producer_usage() |
@@ -459,17 +489,17 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
         if (Debug::dumpImage) {
             uint8_t *uPlane_dump = img + buf->stride * buf->height;
             uint8_t *vPlane_dump = uPlane_dump + 1;
-            mYUVTransformer.rgbToYuv420(pixelBuffer, width, height, yPlane,
+            mYUVTransformer->rgbToYuv420(pixelBuffer, width, height, yPlane,
                                         uPlane_dump, vPlane_dump, chromaStep, yStride, chromaStride,
                                         colorType);
 
             std::string dumpPath = DUM_DIR_BASE;
             dumpPath += std::to_string(width) + "x" + std::to_string(height) + "_yuv420.yuv";
             ALOGI("Debug path: %s",dumpPath.c_str());
-            mYUVTransformer.saveBmp((const char *) img, dumpPath.c_str(),
+            mYUVTransformer->saveBmp((const char *) img, dumpPath.c_str(),
                                     buf->height * buf->stride * 3 / 2);
         }
-        mYUVTransformer.rgbToYuv420(pixelBuffer, width, height, yPlane,
+        mYUVTransformer->rgbToYuv420(pixelBuffer, width, height, yPlane,
                                     uPlane, vPlane, chromaStep, yStride, chromaStride, colorType);
     } else { //yuv444
         memset(img, Y_PIXEL_BLACK, buf->height * buf->stride * 3);
@@ -478,16 +508,16 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
 
         if (Debug::dumpImage) {
             // Need make yuv order is y-u-v.
-            mYUVTransformer.rgbToYuv444(pixelBuffer, width, height, img, colorType, true);
+            mYUVTransformer->rgbToYuv444(pixelBuffer, width, height, img, colorType, true);
 
             std::string dumpPath = DUM_DIR_BASE;
             dumpPath += std::to_string(width) + "x" + std::to_string(height) + "_yuv444.yuv";
             ALOGI("Debug path: %s",dumpPath.c_str());
-            mYUVTransformer.saveBmp((const char *) img, dumpPath.c_str(),
+            mYUVTransformer->saveBmp((const char *) img, dumpPath.c_str(),
                                     buf->height * buf->stride * 3);
         }
 
-        mYUVTransformer.rgbToYuv444(pixelBuffer, width, height, img, colorType);
+        mYUVTransformer->rgbToYuv444(pixelBuffer, width, height, img, colorType);
     }
 
     mapper.unlock(buf->handle);

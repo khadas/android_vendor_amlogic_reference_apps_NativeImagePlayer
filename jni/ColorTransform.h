@@ -28,7 +28,7 @@
 
 using RefBase = android::RefBase;
 
-class ColorTransform {
+class ColorTransform : public RefBase {
 public:
     ColorTransform(SkYUVColorSpace colorSpace, bool rgbToYuv = true) {
         SkColorMatrix colorMatrix = rgbToYuv ? SkColorMatrix::RGBtoYUV(colorSpace) :
@@ -72,26 +72,6 @@ public:
 
     inline uint8_t b(uint8_t y, uint8_t u, uint8_t v) {
         return CONVERT(mMajor[10] * y + mMajor[11] * u + mMajor[12] * v + mMajor[14] * 255);
-    }
-
-private:
-    static bool isLimitedColorSpace(SkYUVColorSpace colorSpace) {
-        switch (colorSpace) {
-            case kRec601_Limited_SkYUVColorSpace:
-            case kRec709_Limited_SkYUVColorSpace:
-            case kBT2020_8bit_Limited_SkYUVColorSpace:
-            case kBT2020_10bit_Limited_SkYUVColorSpace:
-            case kBT2020_12bit_Limited_SkYUVColorSpace:
-                return true;
-            case kRec709_Full_SkYUVColorSpace:
-            case kBT2020_8bit_Full_SkYUVColorSpace:
-            case kBT2020_10bit_Full_SkYUVColorSpace:
-            case kBT2020_12bit_Full_SkYUVColorSpace:
-            case kJPEG_Full_SkYUVColorSpace:
-                return false;
-            default:
-                return false;
-        }
     }
 
 private:

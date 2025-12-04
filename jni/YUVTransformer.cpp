@@ -25,15 +25,94 @@
 #include <libyuv.h>
 #include "Debug.h"
 
+SkYUVColorSpace YUVTransformer::getColorSpaceFromUsage(uint32_t usage) {
+    if (usage & YUV_COLOR_SPACE_BT610) {
+        if ((usage & YUV_COLOR_SPACE_8_BIT) == 0) {
+            ALOGE("Rec601 only supports 8bit, ignore bit size");
+        }
+
+        if (usage & YUV_RANGE_LIMITED) {
+            return kRec601_Limited_SkYUVColorSpace;
+        }
+        ALOGE("Rec601 only supports Limited range");
+        return kIdentity_SkYUVColorSpace;
+    }
+
+    if (usage & YUV_COLOR_SPACE_BT709) {
+        if ((usage & YUV_COLOR_SPACE_8_BIT) == 0) {
+            ALOGE("Rec709 only supports 8bit, ignore bit size");
+        }
+
+        if (usage & YUV_RANGE_LIMITED) {
+            return kRec709_Limited_SkYUVColorSpace;
+        } else if (usage & YUV_RANGE_FULL) {
+            return kRec709_Full_SkYUVColorSpace;
+        }
+
+        ALOGE("No available range for bt709 8bit");
+        return kIdentity_SkYUVColorSpace;
+    }
+
+    if (usage & YUV_COLOR_SPACE_BT2020) {
+        if (usage & YUV_COLOR_SPACE_8_BIT) {
+            if (usage & YUV_RANGE_LIMITED) {
+                return kBT2020_8bit_Limited_SkYUVColorSpace;
+            } else if (usage & YUV_RANGE_FULL) {
+                return kBT2020_8bit_Full_SkYUVColorSpace;
+            }
+
+            ALOGE("No available range for bt2020 8bit");
+            return kIdentity_SkYUVColorSpace;
+        } else if (usage & YUV_COLOR_SPACE_10_BIT) {
+            if (usage & YUV_RANGE_LIMITED) {
+                return kBT2020_10bit_Limited_SkYUVColorSpace;
+            } else if (usage & YUV_RANGE_FULL) {
+                return kBT2020_10bit_Full_SkYUVColorSpace;
+            }
+
+            ALOGE("No available range for bt2020 10bit");
+            return kIdentity_SkYUVColorSpace;
+        } else if (usage & YUV_COLOR_SPACE_12_BIT) {
+            if (usage & YUV_RANGE_LIMITED) {
+                return kBT2020_12bit_Limited_SkYUVColorSpace;
+            } else if (usage & YUV_RANGE_FULL) {
+                return kBT2020_12bit_Full_SkYUVColorSpace;
+            }
+
+            ALOGE("No available range for bt2020 12bit");
+            return kIdentity_SkYUVColorSpace;
+        } else {
+            ALOGE("BT2020 only supports 8/10/12bit");
+        }
+    }
+
+    ALOGE("Unsupported YUV standard, return default 601 limited");
+    return kIdentity_SkYUVColorSpace;
+}
+
+YUVTransformer::YUVTransformer(uint32_t usage) {
+    mUsage = usage;
+    mUseFullRange = mUsage & YUV_RANGE_FULL;
+    SkYUVColorSpace colorSpace = getColorSpaceFromUsage(mUsage);
+
+    if (colorSpace == kIdentity_SkYUVColorSpace) {
+        ALOGE("YUVTransformer, Can not found color space for usage: %#x", usage);
+        return;
+    }
+    ALOGD("YUVTransformer, using color space: %d", colorSpace);
+    mColorTransform = new ColorTransform(colorSpace);
+}
+
 /**
  * Convert from RGB 888 to Y'CbCr using the conversion specified in JFIF v1.02
  */
 void YUVTransformer::rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, uint8_t* yPlane,
-                                uint8_t* crPlane, uint8_t* cbPlane, size_t chromaStep, size_t yStride, size_t chromaStride, SkColorType colorType) {
+                                uint8_t* crPlane, uint8_t* cbPlane, size_t chromaStep,
+                                size_t yStride, size_t chromaStride, SkColorType colorType) {
     uint8_t R, G, B;
     size_t index = 0;
 
-    if (!Debug::useFullRange && Debug::useLibYUV &&
+    if (!mUseFullRange && Debug::useLibYUV &&
         colorType != kAlpha_8_SkColorType && colorType != kGray_8_SkColorType) {
         int w = static_cast<int>(width);
         int h = static_cast<int>(height);
@@ -70,11 +149,7 @@ void YUVTransformer::rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, u
         // otherwise fall through to original implementation
     }
 
-    ALOGI_IF(Debug::useFullRange && Debug::useLibYUV, "Using custom transform for full range YUV420.");
-
-    ColorTransform &colorTransform = (width <= 720) ? mTransform_bt601_limited :
-                                     (Debug::useFullRange ? mTransform_bt709_full
-                                                          : mTransform_bt709_limited);
+    ALOGI_IF(mUseFullRange && Debug::useLibYUV, "Using custom transform for full range YUV420.");
 
     for (size_t j = 0; j < height; j++) {
         uint8_t* cr = crPlane;
@@ -95,10 +170,10 @@ void YUVTransformer::rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, u
                 index++;
             }
 
-            *y++ = colorTransform.y(R, G, B);
+            *y++ = mColorTransform->y(R, G, B);
             if (jEven && (i & 1) == 0) {
-                *cb = colorTransform.u(R, G, B);
-                *cr = colorTransform.v(R, G, B);
+                *cb = mColorTransform->u(R, G, B);
+                *cr = mColorTransform->v(R, G, B);
                 cr += chromaStep;
                 cb += chromaStep;
             }
@@ -111,12 +186,13 @@ void YUVTransformer::rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, u
     }
 }
 
-void  YUVTransformer::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,uint8_t* outBuf, SkColorType colorType, bool yuvOrder){
+void  YUVTransformer::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,uint8_t* outBuf,
+        SkColorType colorType, bool yuvOrder){
     uint8_t R, G, B;
     size_t index = 0;
     size_t outindex = 0;
 
-    if (!Debug::useFullRange && Debug::useLibYUV &&
+    if (!mUseFullRange && Debug::useLibYUV &&
         colorType != kAlpha_8_SkColorType && colorType != kGray_8_SkColorType) {
         int w = static_cast<int>(width);
         int h = static_cast<int>(height);
@@ -200,11 +276,7 @@ void  YUVTransformer::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,u
         }
     }
 
-    ALOGI_IF(Debug::useFullRange && Debug::useLibYUV, "Using custom transform for full range YUV444.");
-
-    ColorTransform &colorTransform = (width <= 720) ? mTransform_bt601_limited :
-                                     (Debug::useFullRange ? mTransform_bt709_full
-                                                          : mTransform_bt709_limited);
+    ALOGI_IF(mUseFullRange && Debug::useLibYUV, "Using custom transform for full range YUV444.");
 
     for (size_t j = 0; j < height; j++) {
         size_t stride = GRALLOC_ALIGN(width, 32);
@@ -229,15 +301,14 @@ void  YUVTransformer::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,u
             }
 
             if (yuvOrder) {
-                //yvu
-                outBuf[outindex++] = colorTransform.y(R, G, B);
-                outBuf[outindex++] = colorTransform.v(R, G, B);
-                outBuf[outindex++] = colorTransform.u(R, G, B);
+                outBuf[outindex++] = mColorTransform->y(R, G, B);
+                outBuf[outindex++] = mColorTransform->u(R, G, B);
+                outBuf[outindex++] = mColorTransform->v(R, G, B);
             } else {
                 //need change to vuy according to vpp module
-                outBuf[outindex++] = colorTransform.v(R, G, B);
-                outBuf[outindex++] = colorTransform.u(R, G, B);
-                outBuf[outindex++] = colorTransform.y(R, G, B);
+                outBuf[outindex++] = mColorTransform->v(R, G, B);
+                outBuf[outindex++] = mColorTransform->u(R, G, B);
+                outBuf[outindex++] = mColorTransform->y(R, G, B);
             }
         }
     }

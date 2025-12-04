@@ -46,7 +46,9 @@ using namespace android;
 #define DUM_DIR_BASE "/sdcard/DCIM/ImageDump/"
 #define CLAMP(x, min, max) ((x) < (min) ? (min) : ((x) > (max) ? (max) : (x)))
 
-YuvEffect::YuvEffect() {}
+YuvEffect::YuvEffect(android::sp<YUVTransformer> transformer) {
+    mTransformer = transformer;
+}
 
 void YuvEffect::setWindow(sp<ANativeWindow> win, int osdW, int osdH, int frameW, int frameH) {
     mWindow = win;
@@ -325,7 +327,7 @@ int YuvEffect::renderDirectFromStored(const YuvEffect::YuvImageData* data) {
             data->uData, data->uSize, data->uStride, data->uPixelStride,
             data->vData, data->vSize, data->vStride, data->vPixelStride
         );
-        mTransformer.saveBmp((const char *) info.img, dumpPath.c_str(), info.visibleH * info.ystride * 3 / 2);
+        mTransformer->saveBmp((const char *) info.img, dumpPath.c_str(), info.visibleH * info.ystride * 3 / 2);
     }
 
     copyNV21ToImgAlignedLocal(
@@ -605,7 +607,7 @@ int YuvEffect::renderWithSoftwareTransform(int rotation, float scaleX, float sca
                    srcVUOut + y * finalW,
                    copyW_C);
         }
-        mTransformer.saveBmp((const char *) info.img, dumpPath.c_str(), info.visibleH * info.ystride * 3 / 2);
+        mTransformer->saveBmp((const char *) info.img, dumpPath.c_str(), info.visibleH * info.ystride * 3 / 2);
     }
     // Copy VU
     for (int y = 0; y < copyH_C; ++y) {
