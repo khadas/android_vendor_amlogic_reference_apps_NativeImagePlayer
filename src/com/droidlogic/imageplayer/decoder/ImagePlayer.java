@@ -773,13 +773,12 @@ public class ImagePlayer {
                     mReadyListener.Prepared(path);
                 }
             } else {
-                if (mReadyListener != null) {
-                    mReadyListener.playerr(path);
-                }
+                // Transferring to native if osd can not handle playing
+                mIsShowToOsd = false;
+                sendRequest(WorkHandler.WHAT_SET_DATA_SOURCE, null);
             }
         } else {
-            sendRequest(WorkHandler.WHAT_SET_DATA_SOURCE, requestParams -> {
-            });
+            sendRequest(WorkHandler.WHAT_SET_DATA_SOURCE, null);
         }
     }
 
@@ -800,7 +799,7 @@ public class ImagePlayer {
         mViewMode = viewMode;
     }
 
-    private static int getPanelFrameSize() {
+    public static int getPanelFrameSize() {
         final int defaultSize = 100 * 1024 * 1024; // 100 MB;
         return Math.max(getProperties("ro.hwui.max_texture_allocation_size", defaultSize),
                 defaultSize);
@@ -818,7 +817,6 @@ public class ImagePlayer {
         if (mViewMode == VIEW_MODE_VC_UHD) {
             return false;
         } else {
-
             BitmapFactory.Options options = new BitmapFactory.Options();
             options.inJustDecodeBounds = true;
             mBitmap = BitmapFactory.decodeFile(filePath);
@@ -958,22 +956,23 @@ public class ImagePlayer {
         mShowingFit = fit;
 
         if (mIsShowToOsd) {
-            if (fit == FIT_DEFAULT || fit == FIT_ORIGINAL) {
-                mOsdImageView.setExtendsScaleType(fit);
-            } else {
-                mOsdImageView.setFit(OsdImageView.intToScaleFit(fit));
-            }
+            RetryUtil.retryIf(TAG + "_show_osd", mUiHandler, () -> {
+                if (fit == FIT_DEFAULT || fit == FIT_ORIGINAL) {
+                    mOsdImageView.setExtendsScaleType(fit);
+                } else {
+                    mOsdImageView.setFit(OsdImageView.intToScaleFit(fit));
+                }
 
-            Log.d(TAG, "mOsdImageView: " + mOsdImageView + ", mOsdImageView.isReady: " + mOsdImageView.isReady());
-
-            RetryUtil.retryIf(TAG + "_show", mUiHandler, () -> {
                 mOsdImageView.show();
                 mStatus = Status.PLAYING;
                 updateViewVisibility();
                 if (mReadyListener != null) {
                     mReadyListener.played(mImageFilePath);
                 }
-            }, () -> (mOsdImageView == null || !mOsdImageView.isReady()));
+            }, () -> {
+                Log.d(TAG, "mOsdImageView: " + mOsdImageView + ", mOsdImageView.isReady: " + mOsdImageView.isReady());
+                return (mOsdImageView == null || !mOsdImageView.isReady());
+            });
         } else {
             RetryUtil.retryIf(TAG + "_show", mUiHandler, () -> {
                 if ((mBmpInfoHandler instanceof MediaCodecBmpInfo) && (((MediaCodecBmpInfo)mBmpInfoHandler).getYuvDataPointer() != 0 || !((MediaCodecBmpInfo)mBmpInfoHandler).isUseMediaCodec())) {
@@ -1240,10 +1239,6 @@ public class ImagePlayer {
         mWorkThread.start();
         mWorkHandler = new WorkHandler(mWorkThread.getLooper());
         mNetImageLoader = new NetImageLoader();
-
-        if (mOsdImageView == null) {
-            mOsdImageView = new OsdImageView(context);
-        }
 
         if (!checkVideoAxis()) {
             initParam();

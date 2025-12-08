@@ -14,6 +14,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.util.Size;
 import android.widget.ImageView;
 
 import androidx.annotation.Nullable;
@@ -27,6 +28,7 @@ public class OsdImageView extends ImageView {
     public static final int FIT_DEFAULT = -1;
     public static final int FIT_ORIGINAL = -2;
 
+    private static final int IMAGE_TYPE_INVALID = -1;
     private static final int IMAGE_TYPE_STATIC = 0;
     private static final int IMAGE_TYPE_GIF = 1;
     private int mImageType = IMAGE_TYPE_STATIC;
@@ -270,11 +272,19 @@ public class OsdImageView extends ImageView {
                                 + ", size: " + info.getSize());
                         if (info.isAnimated()) {
                             OsdImageView.this.mImageType = IMAGE_TYPE_GIF;
+                        } else {
+                            Size size = info.getSize();
+                            long bytesLen = size.getWidth() * size.getHeight() * 4 /*RGBA*/;
+                            if (bytesLen > ImagePlayer.getPanelFrameSize()) {
+                                Log.w(TAG, "Size overloaded for GPU texture, transfer to native");
+                                OsdImageView.this.mImageType = IMAGE_TYPE_INVALID;
+                            }
                         }
+
                         decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE);
                     });
 
-            return true;
+            return mImageType != IMAGE_TYPE_INVALID;
         } catch (IOException e) {
             Log.e(TAG, "setImageUnchecked: " + e.getMessage());
         }
