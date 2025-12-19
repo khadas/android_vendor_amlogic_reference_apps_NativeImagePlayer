@@ -690,6 +690,18 @@ static jint nativeScale(JNIEnv *env, jclass clz, jfloat sx, jfloat sy, jboolean 
     return ret;
 }
 
+static int nativeSetCropScale(JNIEnv *env, jclass clz, jint left, jint top, jint right, jint bottom,
+                              jboolean redraw) {
+    ALOGD("nativeSetCropScale, %s, [%d, %d, %d, %d]", __FUNCTION__, left, top, right, bottom);
+
+    int ret = 0;
+    if (mEffector->cropScale(SkRect::MakeLTRB(left, top, right, bottom), redraw) && !mEffector->isAsyncRender()) {
+        auto bmp = mEffector->bitmap();
+        ret =  render(bmp.width(),bmp.height(),(uint8_t*)bmp.getPixels(),bmp.width()*bmp.height(),bmp.colorType());
+    }
+    return ret;
+}
+
 static int nativeTranslate (JNIEnv *env, jclass clz, jfloat x, jfloat y, jboolean redraw) {
     ALOGD("nativeTranslate, %s", __FUNCTION__ );
 
@@ -1049,6 +1061,7 @@ static const JNINativeMethod gImagePlayerMethod[] = {
     {"nativeRotateScaleCrop",           "(IFFZ)I",                      (void*)rotateScaleCrop},
     {"updateWindowSize",          "(II)I",                               (void*)nativeUpdateWindowSize},
     {"nativeTranslate",          "(FFZ)I",                               (void*)nativeTranslate},
+    {"nativeSetCropScale",          "(IIIIZ)I",                               (void*)nativeSetCropScale},
     {"nativeGetTranslateLimits", "()[I",                                  (void*)nativeGetTranslateLimits},
     {"nativeGetCurrentTranslate", "()[I",                                  (void*)nativeGetCurrentTranslate},
     {"nativeReset",                "()V",     (void*)nativeReset},

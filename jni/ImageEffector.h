@@ -50,6 +50,7 @@ public:
     bool scale(float sX, float sY, bool show = true);
     bool rotate(float rotation, bool keepScale = false, bool show = true);
     bool translate(float x, float y, bool show = true);
+    bool cropScale(SkRect crop, bool show = true);
     bool updateWindowSize(int width, int height);
     void reset();
     void render();
@@ -65,6 +66,7 @@ private:
         float scaleY = 1;
         float translateX = 0;
         float translateY = 0;
+        SkRect crop{SkRect::MakeEmpty()};
 
         bool isValid() {
             return width > 0 && height > 0 && image != nullptr && !image->isNull();
@@ -85,6 +87,7 @@ private:
             scaleY = 1;
             translateX = 0;
             translateY = 0;
+            crop.setEmpty();
         }
 
         void reset() {

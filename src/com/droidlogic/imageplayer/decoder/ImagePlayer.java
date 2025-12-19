@@ -118,6 +118,7 @@ public class ImagePlayer {
         int translateX;
         int translateY;
         int rotateDegree;
+        Rect crop;
         boolean redraw;
 
         public Runnable getFinishCallback() {
@@ -129,6 +130,14 @@ public class ImagePlayer {
         }
 
         Runnable finishCallback;
+
+        public Rect getCrop() {
+            return crop;
+        }
+
+        public void setCrop(Rect crop) {
+            this.crop = crop;
+        }
 
         public float getScaleX() {
             return scaleX;
@@ -204,6 +213,7 @@ public class ImagePlayer {
         public static final int WHAT_ROTATE_SCALE = 8;
         public static final int WHAT_RESTORE = 9;
         public static final int WHAT_RELEASE = 10;
+        public static final int WHAT_CROP_SCALE = 11;
 
         String whatToString(int what) {
             switch (what) {
@@ -229,6 +239,8 @@ public class ImagePlayer {
                     return "WHAT_RESTORE";
                case WHAT_RELEASE:
                     return "WHAT_RELEASE";
+               case WHAT_CROP_SCALE:
+                    return "WHAT_CROP_SCALE";
             }
 
             return "Error request!!";
@@ -284,6 +296,30 @@ public class ImagePlayer {
                 case WHAT_TRANSLATE:
                     nativeTranslate(requestParams.translateX, requestParams.translateY,
                             requestParams.redraw);
+                    if (callback != null) {
+                        callback.run();
+                    }
+                    break;
+                case WHAT_CROP_SCALE:
+                    Rect crop = requestParams.getCrop();
+                    if (crop == null) {
+                        Log.e(TAG, "In WHAT_CROP_SCALE, crop is invalid: " + crop);
+                        return;
+                    }
+
+                    Log.d(TAG, "Input crop: " + crop + ", mCurrentSurfaceWidth= " +
+                            mCurrentSurfaceWidth + ", mCurrentSurfaceHeight= " + mCurrentSurfaceHeight
+                            + ", mScreenWidth= " + mScreenWidth + ", mScreenHeight= " + mScreenHeight);
+                    if (!crop.isEmpty() && (mCurrentSurfaceWidth != mScreenWidth ||
+                            mCurrentSurfaceHeight != mScreenHeight)) {
+                        float scalX = mCurrentSurfaceWidth / (float) mScreenWidth;
+                        float scalY = mCurrentSurfaceHeight / (float) mScreenHeight;
+                        crop.set(Math.round(crop.left * scalX), Math.round(crop.top * scalY),
+                                Math.round(crop.right * scalX), Math.round(crop.bottom * scalY));
+                    }
+                    Log.d(TAG, "Scaled crop: " + crop);
+
+                    nativeSetCropScale(crop.left, crop.top, crop.right, crop.bottom, requestParams.redraw);
                     if (callback != null) {
                         callback.run();
                     }
@@ -1104,6 +1140,11 @@ public class ImagePlayer {
     }
 
     private void sendRequest(int what, Consumer<RequestParams> consumer, long delayMs) {
+        if (mWorkHandler == null || mWorkThread == null || !mWorkThread.isAlive()) {
+            Log.w(TAG, "ImagePlayer has not inited");
+            return;
+        }
+
         RequestParams requestParams = new RequestParams();
         if (consumer != null) {
             consumer.accept(requestParams);
@@ -1128,6 +1169,23 @@ public class ImagePlayer {
             sendRequest(WorkHandler.WHAT_SCALE, requestParams -> {
                 requestParams.setScaleX(sx);
                 requestParams.setScaleY(sy);
+                requestParams.setFinishCallback(finishCallback);
+                requestParams.setRedraw(true);
+            });
+        }
+        return 0;
+    }
+
+    public int setCropScale(int x, int y, int width, int height) {
+        return setCropScale(x, y, width, height, null);
+    }
+
+    public int setCropScale(int x, int y, int width, int height, Runnable finishCallback) {
+        if (mIsShowToOsd) {
+            mOsdImageView.setCropScale(new Rect(x, y, x + width, y + height)).commit();
+        } else {
+            sendRequest(WorkHandler.WHAT_CROP_SCALE, requestParams -> {
+                requestParams.setCrop(new Rect(x, y, x + width, y + height));
                 requestParams.setFinishCallback(finishCallback);
                 requestParams.setRedraw(true);
             });
@@ -1366,6 +1424,8 @@ public class ImagePlayer {
     public native static int nativeRotate(int ori, boolean redraw);
 
     public native static int nativeTranslate(float x, float y, boolean redraw);
+
+    private native static int nativeSetCropScale(int left, int top, int right, int bottom, boolean redraw);
 
     public native static int nativeRotateScaleCrop(int ori, float sx, float sy, boolean redraw);
 

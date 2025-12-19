@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.ImageDecoder;
 import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.drawable.AnimatedImageDrawable;
 import android.graphics.drawable.Drawable;
@@ -48,6 +49,7 @@ public class OsdImageView extends ImageView {
         float rotDegree = 0;
         float transX = 0;
         float transY = 0;
+        Rect crop;
 
         void reset() {
             scaleX = 1;
@@ -55,6 +57,7 @@ public class OsdImageView extends ImageView {
             rotDegree = 0;
             transX = 0;
             transY = 0;
+            crop = null;
         }
     }
 
@@ -109,6 +112,14 @@ public class OsdImageView extends ImageView {
 
     public boolean isAnimated() {
         return mImageType == IMAGE_TYPE_GIF;
+    }
+
+    public OsdImageView setCropScale(Rect crop) {
+        if (crop == null || crop.isEmpty() || crop.equals(mEP.crop)) {
+            return this;
+        }
+        mEP.crop = crop;
+        return this;
     }
 
     public OsdImageView scale(float x, float y) {
@@ -183,11 +194,11 @@ public class OsdImageView extends ImageView {
                 canvas.concat(calculateFinalMatrix());
             }
             super.onDraw(canvas);
-        } catch(RuntimeException et) {
-              Log.d(TAG, "onprepare Runtime error");
-              et.printStackTrace();
+        } catch (RuntimeException et) {
+            Log.d(TAG, "onprepare Runtime error");
+            et.printStackTrace();
 
-       }
+        }
     }
 
     private Matrix calculateFinalMatrix() {
@@ -237,6 +248,18 @@ public class OsdImageView extends ImageView {
         }
 
         mMatrix.postTranslate(mEP.transX, mEP.transY);
+
+        mTmpRect.setEmpty();
+        mMatrix.mapRect(mTmpRect, mImageRect);
+
+        Rect crop = mEP.crop;
+        if (!mTmpRect.isEmpty() && !crop.isEmpty() && crop.intersect((int)mTmpRect.left,
+                (int)mTmpRect.top, (int)mTmpRect.right, (int)mTmpRect.bottom)) {
+            Matrix m = new Matrix();
+            if (m.setRectToRect(new RectF(crop), mScreenRect, intToScaleFit(mScaleType))) {
+                mMatrix.postConcat(m);
+            }
+        }
         return mMatrix;
     }
 

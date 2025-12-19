@@ -143,6 +143,19 @@ bool ImageEffector::scale(float sX, float sY, bool show) {
     return true;
 }
 
+bool ImageEffector::cropScale(SkRect crop, bool show) {
+    if (mFrontImageInfo.crop == crop) {
+        return false;
+    }
+
+    mFrontImageInfo.crop = crop;
+
+    if (show) {
+        render();
+    }
+    return true;
+}
+
 bool ImageEffector::translate(float x, float y, bool show) {
     if (!mFrontImageInfo.isValid())
         return false;
@@ -275,8 +288,17 @@ void ImageEffector::render() {
     }
 
     finalMatrix.postTranslate(mFrontImageInfo.translateX, mFrontImageInfo.translateY);
-
     SkRect currentRect = finalMatrix.mapRect(imageRect);
+
+    SkRect crop = mFrontImageInfo.crop;
+    if (!currentRect.isEmpty() && !crop.isEmpty() && crop.intersect(currentRect)) {
+        SkMatrix m;
+        if (m.setRectToRect(crop, screenRect, iToFit(mFit))) {
+            finalMatrix.postConcat(m);
+        }
+    }
+
+    currentRect = finalMatrix.mapRect(imageRect);
     if (!currentRect.isEmpty() && mFrontImageInfo.isValid()
         && mFrontImageInfo.image->readyToDraw()) {
 
