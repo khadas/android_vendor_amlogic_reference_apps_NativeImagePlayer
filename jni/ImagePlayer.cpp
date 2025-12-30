@@ -69,6 +69,7 @@ static jfieldID mImagePlayer_ScreenHeight;
 static jfieldID mImagePlayer_VideoScale;
 
 uint32_t mUvmUsage;
+uint32_t mTransformerUsage;
 
 #define DUM_DIR_BASE "/sdcard/DCIM/ImageDump/"
 
@@ -338,7 +339,11 @@ bindSurface(JNIEnv *env, jobject imageobj, jobject jsurface, jint surfaceWidth, 
                 YUVTransformer::YUV_COLOR_SPACE_8_BIT | YUVTransformer::YUV_COLOR_SPACE_BT709;
         transformerUsage |= useFullRange ? YUVTransformer::YUV_RANGE_FULL
                                          : YUVTransformer::YUV_RANGE_LIMITED;
-        mYUVTransformer = new YUVTransformer(transformerUsage);
+
+        if (!mYUVTransformer || mTransformerUsage != transformerUsage) {
+            mYUVTransformer = new YUVTransformer(transformerUsage);
+        }
+        mYUVTransformer->start();
 
         // Initialize YuvEffect and bind window size
         sYuvEffect = new YuvEffect(mYUVTransformer);
@@ -441,19 +446,25 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
     int frame_height = ((height + 1) & ~1);
     bool clearBuffer = bmpWidth != frame_width;
     ALOGE("render for frame size (%d x %d)-->(%d x %d)", width, height, frame_width, frame_height);
-    ANativeWindowBuffer *buf;
-    native_window_set_buffers_dimensions(mNativeWindow.get(), frame_width, frame_height);
-    err = native_window_dequeue_buffer_and_wait(mNativeWindow.get(), &buf);
+
+    sp<ANativeWindow> window = mNativeWindow;
+    ANativeWindowBuffer *aBuf;
+
+    native_window_set_buffers_dimensions(window.get(), frame_width, frame_height);
+    err = native_window_dequeue_buffer_and_wait(window.get(), &aBuf);
     if (err != NO_ERROR) {
         ALOGE("%s: Dequeue buffer failed: %s (%d)", __FUNCTION__, strerror(-err), err);
         return err;
     }
+
+    sp<GraphicBuffer> buf = GraphicBuffer::from(aBuf);
+
     //mod for gralloc align
     int align_height = am_gralloc_get_aligned_height(buf->handle);
     ALOGI("%s:aligned height:%d", __FUNCTION__, align_height);
 
     //end
-    setUvmUsage(buf, mUvmUsage);
+    setUvmUsage(buf->getNativeBuffer(), mUvmUsage);
     ALOGE("renderBuf %d %d  %d %d %d", buf->format, buf->stride, buf->width,
             buf->height, fenceFd);
     Rect bounds(frame_width, frame_height);
@@ -522,7 +533,7 @@ static int render(int32_t width, int32_t height, void *data, size_t inLen, SkCol
 
     mapper.unlock(buf->handle);
 
-    mNativeWindow->queueBuffer(mNativeWindow.get(), buf, -1);
+    window->queueBuffer(window.get(), buf->getNativeBuffer(), -1);
     img = nullptr;
     return NO_ERROR;
 }
@@ -647,9 +658,10 @@ void nativeRestore(JNIEnv *env,jclass clz) {
 }
 
 void nativeRelease(JNIEnv *env, jclass clz) {
-//    if (mEffector) {
-//        mEffector.clear();
-//    }
+    ALOGD("%s", __FUNCTION__);
+    if (mYUVTransformer) {
+        mYUVTransformer->stop();
+    }
 }
 
 static jint nativeScale(JNIEnv *env, jclass clz, jfloat sx, jfloat sy, jboolean redraw) {

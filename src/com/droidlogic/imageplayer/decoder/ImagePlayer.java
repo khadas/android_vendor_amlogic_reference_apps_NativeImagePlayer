@@ -644,6 +644,7 @@ public class ImagePlayer {
         mShowImageInfo = getProperties(PROP_SHOW_IMG_INFO, false);
         mVideoImageUsingYuv444 = getProperties(PROP_VIDEO_IMAGE_FORMAT_YUV444, false);
         mOsdMaxImagePixels = getPanelFrameSize();
+        mNetImageLoader = new NetImageLoader();
 
         try {
             mOsdLimitedSize = Size.parseSize(getProperties(PROP_OSD_LIMITED_SIZE, "1920x1080"));
@@ -1290,13 +1291,11 @@ public class ImagePlayer {
     }
 
     public void initPlayer(Context context) {
-        if (mWorkThread != null && mWorkThread.isAlive()) {
-            mWorkThread.quit();
+        if (mWorkHandler == null || mWorkThread == null || !mWorkThread.isAlive()) {
+            mWorkThread = new HandlerThread("worker", Process.THREAD_PRIORITY_VIDEO);
+            mWorkThread.start();
+            mWorkHandler = new WorkHandler(mWorkThread.getLooper());
         }
-        mWorkThread = new HandlerThread("worker", Process.THREAD_PRIORITY_VIDEO);
-        mWorkThread.start();
-        mWorkHandler = new WorkHandler(mWorkThread.getLooper());
-        mNetImageLoader = new NetImageLoader();
 
         if (!checkVideoAxis()) {
             initParam();

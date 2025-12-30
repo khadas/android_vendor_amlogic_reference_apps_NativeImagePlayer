@@ -156,7 +156,12 @@ void YUVTransformer::rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, u
         uint8_t* cb = cbPlane;
         uint8_t* y = yPlane;
         bool jEven = (j & 1) == 0;
+        android::AutoMutex _lock(mRowLock);
         for (size_t i = 0; i < width; i++) {
+            if (mStopped) {
+                mStopped = false;
+                return;
+            }
             if (colorType == kAlpha_8_SkColorType || colorType == kGray_8_SkColorType) {
                 uint8_t gray = rgbBuf[index++];
                 R = gray;
@@ -278,9 +283,14 @@ void  YUVTransformer::rgbToYuv444(uint8_t* rgbBuf, size_t width, size_t height,u
 
     ALOGI_IF(mUseFullRange && Debug::useLibYUV, "Using custom transform for full range YUV444.");
 
+    size_t stride = GRALLOC_ALIGN(width, 32);
     for (size_t j = 0; j < height; j++) {
-        size_t stride = GRALLOC_ALIGN(width, 32);
+        android::AutoMutex _lock(mRowLock);
         for (size_t i = 0; i < stride; i++) {
+            if (mStopped) {
+                mStopped = false;
+                return;
+            }
             if (i<width) {
                 if (colorType == kAlpha_8_SkColorType) {
                     uint8_t gray = rgbBuf[index++];

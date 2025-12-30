@@ -21,7 +21,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
+#include <atomic>
+#include <utils/Mutex.h>
 #include <SkColorType.h>
 #include <SkImageInfo.h>
 #include "ColorTransform.h"
@@ -43,6 +44,8 @@ public:
 
     YUVTransformer(uint32_t usage);
 
+    void stop() { mStopped = true; };
+    void start() { mStopped = false; };
     void rgbToYuv420(uint8_t* rgbBuf, size_t width, size_t height, uint8_t* yPlane,
                      uint8_t* crPlane, uint8_t* cbPlane, size_t chromaStep, size_t yStride,
                      size_t chromaStride, SkColorType colorType);
@@ -53,6 +56,8 @@ public:
 private:
     SkYUVColorSpace getColorSpaceFromUsage(uint32_t usage);
     bool mUseFullRange {false};
+    std::atomic_bool mStopped {false};
+    android::Mutex mRowLock;
     uint32_t mUsage {YUV_RANGE_LIMITED | YUV_COLOR_SPACE_BT610 | YUV_COLOR_SPACE_8_BIT};
     android::sp<ColorTransform> mColorTransform;
 };
