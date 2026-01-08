@@ -253,7 +253,7 @@ public class OsdImageView extends ImageView {
         mMatrix.mapRect(mTmpRect, mImageRect);
 
         Rect crop = mEP.crop;
-        if (!mTmpRect.isEmpty() && !crop.isEmpty() && crop.intersect((int)mTmpRect.left,
+        if (crop != null && !mTmpRect.isEmpty() && !crop.isEmpty() && crop.intersect((int)mTmpRect.left,
                 (int)mTmpRect.top, (int)mTmpRect.right, (int)mTmpRect.bottom)) {
             Matrix m = new Matrix();
             if (m.setRectToRect(new RectF(crop), mScreenRect, intToScaleFit(mScaleType))) {
