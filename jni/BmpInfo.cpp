@@ -195,12 +195,26 @@ bool decodeInner(JNIEnv *env, jobject obj1, jlong nativePtr, jint targetWidth, j
          sampleSize = round(imageWidth/targetWidth);
     }
 
+    if (imageWidth > SURFACE_4K_WIDTH * 2 && imageHeight > SURFACE_4K_HEIGHT * 2) {
+        int tmpSampleSize = 1 << (31 - __builtin_clz(sampleSize));
+        if (tmpSampleSize < sampleSize) {
+            tmpSampleSize <<= 1;
+            if (std::abs(sampleSize - tmpSampleSize) <= 2) {
+                ALOGI("Image is too large and reached about 2 pot, aligned sample size: %d -> %d",
+                      sampleSize, tmpSampleSize);
+                sampleSize = tmpSampleSize;
+            }
+        }
+    }
+
     SkColorType colorType = imageInfo.colorType();
     ALOGI("colorType : %d",colorType);
     if (colorType == kGray_8_SkColorType || colorType == kAlpha_8_SkColorType || colorType == kN32_SkColorType) {
 
     } else if (colorType == kRGBA_F16_SkColorType) {
         colorType = kN32_SkColorType;
+    } else if (alphaType == kOpaque_SkAlphaType) {
+        colorType = kRGB_888x_SkColorType;
     } else {
         colorType = codec->computeOutputColorType(kN32_SkColorType);
     }
@@ -214,7 +228,7 @@ bool decodeInner(JNIEnv *env, jobject obj1, jlong nativePtr, jint targetWidth, j
     bool retry = false;
     SkBitmap bmp;
     SkImageInfo scaledInfo = imageInfo.makeWH(scaleWidth, scaleHeight)
-            .makeColorType(colorType);
+            .makeColorType(colorType).makeAlphaType(alphaType);
     SkAndroidCodec::AndroidOptions options;
     options.fSampleSize = sampleSize;
     bmp.setInfo(scaledInfo);
@@ -230,8 +244,10 @@ bool decodeInner(JNIEnv *env, jobject obj1, jlong nativePtr, jint targetWidth, j
         return false;
     }
     do {
+        ALOGD("getAndroidPixels +++");
         SkCodec::Result result = codec->getAndroidPixels(scaledInfo, bmp.getPixels(),
                                  bmp.rowBytes(),&options);
+        ALOGD("getAndroidPixels ---");
         if (SkCodec::kInvalidScale == result && io > 3 && !retry) {
             //decode failed by width hight change
             scaleHeight = scaledDims.height();
