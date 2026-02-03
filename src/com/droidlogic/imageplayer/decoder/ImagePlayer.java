@@ -1210,15 +1210,8 @@ public class ImagePlayer {
             mOsdImageView.translate(xpos, ypos).commit();
         } else {
             sendRequest(WorkHandler.WHAT_TRANSLATE, requestParams -> {
-                int[] limits = getTranslateLimits();
-                int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
-                int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
-                int clampedX = Math.max(-maxX, Math.min(xpos, maxX));
-                int clampedY = Math.max(-maxY, Math.min(ypos, maxY));
-                Log.d(TAG, "setTranslate: in=(" + xpos + "," + ypos + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ")");
-
-                requestParams.setTranslateX(clampedX);
-                requestParams.setTranslateY(clampedY);
+                requestParams.setTranslateX(xpos);
+                requestParams.setTranslateY(ypos);
                 requestParams.setFinishCallback(finishCallback);
                 requestParams.setRedraw(true);
             });

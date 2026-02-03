@@ -784,25 +784,8 @@ static int nativeTranslate (JNIEnv *env, jclass clz, jfloat x, jfloat y, jboolea
         return 0;
     }
 
-    // RGB
-    float prevX = sRgbTranslateX;
-    float prevY = sRgbTranslateY;
-
-    sRgbTranslateX += x;
-    sRgbTranslateY += y;
-    sRgbTranslateX = CLAMP(sRgbTranslateX, -(float)sRgbMaxTranslateX, (float)sRgbMaxTranslateX);
-    sRgbTranslateY = CLAMP(sRgbTranslateY, -(float)sRgbMaxTranslateY, (float)sRgbMaxTranslateY);
-    ALOGD("nativeTranslate(RGB): clamped translate to [%.1f, %.1f] with limits [%d,%d]",
-          sRgbTranslateX, sRgbTranslateY, sRgbMaxTranslateX, sRgbMaxTranslateY);
-
-
-    if (sRgbTranslateX == prevX && sRgbTranslateY == prevY) {
-        ALOGD("nativeTranslate(RGB): at boundary, no-op");
-        return 0;
-    }
-
-    int ret = 0;
-    if (mEffector->translate(sRgbTranslateX, sRgbTranslateY, redraw) && !mEffector->isAsyncRender()) {
+    int ret = -1;
+    if (mEffector->translate(x, y, redraw) && !mEffector->isAsyncRender()) {
         auto bmp = mEffector->bitmap();
         ret =  render(bmp.width(),bmp.height(),(uint8_t*)bmp.getPixels(),bmp.width()*bmp.height(),bmp.colorType());
     }

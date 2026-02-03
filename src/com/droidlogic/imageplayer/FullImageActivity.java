@@ -940,16 +940,10 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
         int tempX = mTransferX + x;
         int tempY = mTransferY + y;
 
-        int[] limits = mImagePlayer.getTranslateLimits();
-        int maxX = (limits != null && limits.length >= 2) ? limits[0] : Integer.MAX_VALUE;
-        int maxY = (limits != null && limits.length >= 2) ? limits[1] : Integer.MAX_VALUE;
-        int clampedX = Math.max(-maxX, Math.min(tempX, maxX));
-        int clampedY = Math.max(-maxY, Math.min(tempY, maxY));
-
-        Log.d(TAG, "translate: acc=(" + tempX + "," + tempY + ") limits=[" + maxX + "," + maxY + "] use=(" + clampedX + "," + clampedY + ")");
-        mImagePlayer.setTranslate(clampedX , clampedY);
-        mTransferX = clampedX;
-        mTransferY = clampedY;
+        if (mImagePlayer.setTranslate(tempX , tempY) == 0) {
+            mTransferX = tempX;
+            mTransferY = tempY;
+        }
         return true;
     }
 
