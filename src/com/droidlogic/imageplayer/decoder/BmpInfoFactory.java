@@ -24,7 +24,7 @@ public class BmpInfoFactory {
                 return new BmpInfo();
             }
             return info;
-        } else if (ImagePlayer.getProperties("debug.imageplayer.mediacodec", true)
+        } else if (ImagePlayer.getProperties("debug.imageplayer.mediacodec", false)
             && mimeType.contains("image/jpeg")
             && !ImagePlayer.getProperties(ImagePlayer.PROP_VIDEO_IMAGE_FORMAT_YUV444, false)) {
             // Prefer MediaCodec hardware decoding for JPEG
