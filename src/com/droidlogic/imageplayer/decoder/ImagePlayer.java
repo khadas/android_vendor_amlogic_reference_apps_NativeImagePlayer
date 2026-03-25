@@ -1281,6 +1281,12 @@ public class ImagePlayer {
             try {
                 mScreenWidth = Integer.parseInt(axisStr[0]);
                 mScreenHeight = Integer.parseInt(axisStr[1]);
+
+                if (mSystemControlManager.GetDLGEnable() != 0) {
+                    Log.i(TAG, "DLG on, apply double times height");
+                    mScreenHeight *= 2;
+                }
+
                 return true;
             } catch (Exception ex) {
                 return false;
