@@ -819,7 +819,6 @@ public class FullImageActivity extends Activity implements View.OnClickListener,
             } else {
                  displayMenu(true);
             }
-            return true;
         }
         return super.dispatchTouchEvent(ev);
    }
